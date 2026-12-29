@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NullDrift 1P — 6DoF</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    /* =========================================================================
+       NULLDRIFT 1P — FULL-BLEED RADIAL VIEWPORT & MINIMAL TELEMETRY
+       ========================================================================= */
+    :root {
+      --nd-void: #04070d;
+      --nd-ink: rgba(226, 238, 248, 0.88);
+      --nd-muted: rgba(148, 174, 196, 0.56);
+      --nd-glass: rgba(10, 18, 30, 0.44);
+      --nd-stroke: rgba(186, 224, 255, 0.18);
+      --nd-accent: #7dd3fc;
+      --nd-tension: #fb7185;
+      --nd-ok: #6ee7b7;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 50%, #0b1829 0%, #060c16 48%, var(--nd-void) 100%);
+      color: var(--nd-ink);
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #driftCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* Non-intrusive corner telemetry */
+    .nd-telemetry {
+      position: fixed;
+      z-index: 10;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .nd-top-left {
+      top: 18px;
+      left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nd-brand {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--nd-ink);
+      opacity: 0.92;
+    }
+
+    .nd-mastery {
+      font-size: 22px;
+      font-weight: 300;
+      letter-spacing: 0.08em;
+      color: var(--nd-accent);
+      line-height: 1.05;
+    }
+
+    .nd-sub {
+      font-size: 10px;
+      color: var(--nd-muted);
+    }
+
+    .nd-bottom-left {
+      bottom: 18px;
+      left: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 10px;
+      color: var(--nd-muted);
+      max-width: calc(100vw - 40px);
+    }
+
+    .nd-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--nd-stroke);
+      background: var(--nd-glass);
+      backdrop-filter: blur(12px);
+    }
+
+    .nd-meter-track {
+      width: 96px;
+      height: 2px;
+      background: rgba(148, 174, 196, 0.18);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .nd-meter-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, var(--nd-tension), var(--nd-accent));
+      transform-origin: left center;
+      transition: transform 0.08s linear;
+    }
+
+    #fallbackNotice {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(4, 7, 13, 0.92);
+      text-align: center;
+    }
+
+    #fallbackNotice.is-visible {
+      display: flex;
+    }
+
+    .nd-fallback-card {
+      max-width: 420px;
+      padding: 22px 24px;
+      border-radius: 16px;
+      border: 1px solid var(--nd-stroke);
+      background: rgba(10, 18, 30, 0.88);
+      backdrop-filter: blur(12px);
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--nd-ink);
+    }
+
+    .nd-fallback-card strong {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 14px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--nd-accent);
+    }
+
+    /* Minimal translucent corner icon controls */
+    .nd-controls {
+      position: fixed;
+      top: 16px;
+      right: 18px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nd-icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid var(--nd-stroke);
+      background: var(--nd-glass);
+      backdrop-filter: blur(12px);
+      color: var(--nd-ink);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+    }
+
+    .nd-icon-btn:hover {
+      border-color: rgba(186, 224, 255, 0.42);
+      background: rgba(18, 32, 52, 0.68);
+    }
+
+    .nd-icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    .nd-icon-btn[aria-pressed="true"] {
+      border-color: rgba(251, 113, 133, 0.55);
+      color: #fda4af;
+    }
+
+    .nd-icon-btn.is-active {
+      border-color: rgba(110, 231, 183, 0.6);
+      color: var(--nd-ok);
+    }
+
+    .nd-icon-btn svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Subtle inline pause/status veil (no modal card) */
+    .nd-veil-tag {
+      position: fixed;
+      bottom: 18px;
+      right: 20px;
+      z-index: 15;
+      pointer-events: none;
+      font-size: 10px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--nd-muted);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    .nd-veil-tag.is-visible {
+      opacity: 1;
+    }
+
+    /* Subtle inline toast for tilt calibration/permission feedback */
+    .nd-toast {
+      position: fixed;
+      top: 66px;
+      right: 18px;
+      z-index: 25;
+      pointer-events: none;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--nd-stroke);
+      background: rgba(10, 18, 30, 0.78);
+      backdrop-filter: blur(12px);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--nd-accent);
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .nd-toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="driftCanvas" aria-label="NullDrift 1P 6DoF radial ring"></canvas>
+
+  <!-- Corner Telemetry -->
+  <div class="nd-telemetry nd-top-left">
+    <div class="nd-brand">NullDrift 1P • 6DoF Vector</div>
+    <div id="masteryReadout" class="nd-mastery">0.00s</div>
+    <div id="coherenceReadout" class="nd-sub">COHESION 100% • ALT 0.0</div>
+  </div>
+
+  <div class="nd-telemetry nd-bottom-left">
+    <div class="nd-pill">
+      <span>PULSE</span>
+      <div class="nd-meter-track">
+        <div id="fluxFill" class="nd-meter-fill"></div>
+      </div>
+      <span id="pressureReadout">CHARGE 100%</span>
+    </div>
+    <div class="nd-pill">
+      <span id="kinematicReadout">VEL 0.0 • TILT OFF</span>
+    </div>
+  </div>
+
+  <div id="fallbackNotice" role="status" aria-live="polite">
+    <div class="nd-fallback-card">
+      <strong>3D Vector Renderer Unavailable</strong>
+      Three.js could not load from the network. Connect to the internet or host Three.js r128 locally to render the 3D radial ring arena.
+    </div>
+  </div>
+
+  <!-- Minimal Corner Controls -->
+  <div class="nd-controls">
+    <button id="btnTilt" class="nd-icon-btn" type="button" aria-label="Toggle or calibrate mobile tilt controls" aria-pressed="false" title="Tilt / Calibrate (T)">
+      <svg viewBox="0 0 24 24">
+        <rect x="6" y="3" width="12" height="18" rx="2" transform="rotate(-18 12 12)"></rect>
+        <path d="M12 8v4"></path>
+        <circle cx="12" cy="15" r="1"></circle>
+      </svg>
+    </button>
+    <button id="btnAudio" class="nd-icon-btn" type="button" aria-label="Toggle continuous noise" aria-pressed="false" title="Noise Bed">
+      <svg id="iconAudio" viewBox="0 0 24 24">
+        <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+        <path d="M18.5 5.5a9 9 0 0 1 0 13"></path>
+      </svg>
+    </button>
+    <button id="btnPause" class="nd-icon-btn" type="button" aria-label="Pause or resume" aria-pressed="false" title="Pause / Resume (P)">
+      <svg id="iconPause" viewBox="0 0 24 24">
+        <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+        <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+      </svg>
+    </button>
+    <button id="btnReset" class="nd-icon-btn" type="button" aria-label="Reset drift" title="Reset (Shift+R or Reset)">
+      <svg viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+        <path d="M3 3v5h5"></path>
+      </svg>
+    </button>
+  </div>
+
+  <div id="tiltToast" class="nd-toast" aria-live="polite">TILT READY</div>
+  <div id="stateTag" class="nd-veil-tag">SUSPENDED</div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    // =========================================================================
+    // CONTINUOUS FILTERED NOISE ENGINE (NO CHORDS, NO ARPEGGIOS, NO DISCRETE SFX)
+    // =========================================================================
+    const NoiseEngine = (() => {
+      let ctx = null;
+      let masterGain = null;
+      let bedFilter = null;
+      let resFilter = null;
+      let pulseGain = null;
+      let enabled = true;
+      let started = false;
+
+      function createNoiseBuffer(audioCtx, seconds = 3) {
+        const length = Math.floor(audioCtx.sampleRate * seconds);
+        const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        // Pink-ish contoured noise via Paul Kellet approximation
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < length; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99886 * b0 + white * 0.0555179;
+          b1 = 0.99332 * b1 + white * 0.0750759;
+          b2 = 0.96900 * b2 + white * 0.1538520;
+          b3 = 0.86650 * b3 + white * 0.3104856;
+          b4 = 0.55000 * b4 + white * 0.5329522;
+          b5 = -0.7616 * b5 - white * 0.0168980;
+          data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+          b6 = white * 0.115926;
+        }
+        return buffer;
+      }
+
+      function init() {
+        if (started) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        try {
+          ctx = new AudioCtx();
+          const buffer = createNoiseBuffer(ctx, 4);
+
+          const srcBed = ctx.createBufferSource();
+          srcBed.buffer = buffer;
+          srcBed.loop = true;
+
+          bedFilter = ctx.createBiquadFilter();
+          bedFilter.type = "lowpass";
+          bedFilter.frequency.value = 240;
+          bedFilter.Q.value = 0.7;
+
+          const srcRes = ctx.createBufferSource();
+          srcRes.buffer = buffer;
+          srcRes.loop = true;
+
+          resFilter = ctx.createBiquadFilter();
+          resFilter.type = "bandpass";
+          resFilter.frequency.value = 520;
+          resFilter.Q.value = 4.2;
+
+          pulseGain = ctx.createGain();
+          pulseGain.gain.value = 0.14;
+
+          masterGain = ctx.createGain();
+          masterGain.gain.value = enabled ? 0.36 : 0.0;
+
+          srcBed.connect(bedFilter);
+          bedFilter.connect(masterGain);
+
+          srcRes.connect(resFilter);
+          resFilter.connect(pulseGain);
+          pulseGain.connect(masterGain);
+
+          masterGain.connect(ctx.destination);
+
+          srcBed.start();
+          srcRes.start();
+          started = true;
+        } catch (_) {
+          // Audio initialization blocked or unavailable
+        }
+      }
+
+      function setEnabled(next) {
+        enabled = next;
+        if (!started && enabled) init();
+        if (ctx && ctx.state === "suspended" && enabled) {
+          ctx.resume().catch(() => {});
+        }
+        if (masterGain && ctx) {
+          masterGain.gain.setTargetAtTime(enabled ? 0.36 : 0.0, ctx.currentTime, 0.08);
+        }
+        return enabled;
+      }
+
+      function modulate({ proximity, pressure, absorptionVel, speedNorm, pulseActive, paused }) {
+        if (!started || !ctx || !enabled) return;
+        const now = ctx.currentTime;
+        const targetMaster = paused ? 0.03 : 0.36;
+        const lpFreq = paused ? 110 : 180 + proximity * 480 + pressure * 420 + speedNorm * 260;
+        const bpFreq = 320 + absorptionVel * 1400 + pressure * 850 + speedNorm * 420 + (pulseActive ? 650 : 0);
+        const bpQ = 2.2 + pressure * 7.5 + (pulseActive ? 3.5 : 0);
+        const resLevel = paused ? 0.02 : 0.12 + Math.min(0.45, absorptionVel * 0.45) + (pulseActive ? 0.25 : 0);
+
+        masterGain.gain.setTargetAtTime(targetMaster, now, 0.09);
+        bedFilter.frequency.setTargetAtTime(lpFreq, now, 0.08);
+        resFilter.frequency.setTargetAtTime(bpFreq, now, 0.06);
+        resFilter.Q.setTargetAtTime(bpQ, now, 0.08);
+        pulseGain.gain.setTargetAtTime(resLevel, now, 0.05);
+      }
+
+      return { init, setEnabled, modulate, isEnabled: () => enabled };
+    })();
+
+    if (typeof window.THREE === "undefined") {
+      document.getElementById("fallbackNotice").classList.add("is-visible");
+      return;
+    }
+
+    function haptic(pattern) {
+      try { navigator.vibrate?.(pattern); } catch (_) {}
+    }
+
+    // =========================================================================
+    // RADIAL TOPOLOGY, 6DoF KINEMATICS & 3D VECTOR SCENE
+    // =========================================================================
+    const TWO_PI = Math.PI * 2;
+    const ARC_BINS = 72;
+
+    function wrapAngle(a) {
+      let r = a % TWO_PI;
+      if (r < 0) r += TWO_PI;
+      return r;
+    }
+
+    function shortestAngleDelta(from, to) {
+      let d = wrapAngle(to) - wrapAngle(from);
+      if (d > Math.PI) d -= TWO_PI;
+      if (d < -Math.PI) d += TWO_PI;
+      return d;
+    }
+
+    function clamp(v, min, max) {
+      return v < min ? min : v > max ? max : v;
+    }
+
+    function applyDeadzone(v, dz) {
+      const abs = Math.abs(v);
+      if (abs <= dz) return 0;
+      return Math.sign(v) * ((abs - dz) / (1 - dz));
+    }
+
+    const canvas = document.getElementById("driftCanvas");
+
+    const view = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      dpr: Math.min(window.devicePixelRatio || 1, 2),
+      innerR: 2.3,
+      bandMin: 3.4,
+      bandMax: 6.3,
+      maxAlt: 3.6,
+      horizonR: 15.5
+    };
+
+    const sim = {
+      time: 0,
+      paused: false,
+      mastery: 0,
+      coherence: 1,
+      pressure: 0,
+      absorptionVel: 0,
+      pulseEnergy: 0,
+      pulseCooldown: 0,
+      spawnTimer: 0,
+      collapseFade: 0,
+
+      // Derived polar telemetry for coalescence/HUD compatibility
+      node: {
+        theta: -Math.PI * 0.5,
+        r: 4.75,
+        y: 0,
+        phaseOffset: 0
+      },
+
+      // True 6DoF craft state in world + local frames
+      craft: {
+        pos: new THREE.Vector3(0, 0, -4.75),
+        vel: new THREE.Vector3(0, 0, 0),          // world linear velocity (vx, vy, vz)
+        quat: new THREE.Quaternion(),             // orientation quaternion
+        omega: new THREE.Vector3(0, 0, 0)         // local angular velocity (wx, wy, wz)
+      },
+
+      // Camera spring/chase state
+      cam: {
+        pos: new THREE.Vector3(0, 7.8, 12.6),
+        lookAt: new THREE.Vector3(0, 0, 0),
+        orbitYawOffset: 0,
+        orbitPitchOffset: 0,
+        rollCoupled: 0,
+        initialized: false
+      },
+
+      shards: [],
+      shockwaves: [],
+      particles: [],
+      coalescence: new Float32Array(ARC_BINS),
+
+      pointer: {
+        active: false,
+        primaryId: null,
+        secondaryId: null,
+        lastX: 0,
+        lastY: 0,
+        movedDist: 0,
+        lastTapTime: 0,
+        steerPitch: 0,
+        steerYaw: 0,
+        surgeBias: 0,
+        orbitDragging: false
+      },
+
+      tilt: {
+        supported: typeof window.DeviceOrientationEvent !== "undefined",
+        permission: "idle", // "idle" | "granted" | "denied" | "unsupported"
+        enabled: false,
+        hasSample: false,
+        rawBeta: 0,
+        rawGamma: 0,
+        baseBeta: 0,
+        baseGamma: 0,
+        filtPitch: 0,
+        filtRoll: 0,
+        filtYaw: 0
+      },
+
+      keys: Object.create(null),
+      gamepad: {
+        connected: false,
+        surge: 0,
+        strafe: 0,
+        pitch: 0,
+        yaw: 0,
+        roll: 0,
+        heave: 0,
+        pulse: 0
+      }
+    };
+
+    // Three.js renderer & vectoric stage
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(view.dpr);
+    renderer.setSize(view.width, view.height, false);
+    renderer.setClearColor(0x04070d, 0);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x04070d, 0.028);
+
+    const camera = new THREE.PerspectiveCamera(50, view.width / view.height, 0.1, 140);
+
+    const arenaGroup = new THREE.Group();
+    scene.add(arenaGroup);
+
+    // Subtle vector lighting for emissive bevels
+    scene.add(new THREE.AmbientLight(0x7dd3fc, 0.55));
+    const keyLight = new THREE.PointLight(0x7dd3fc, 1.5, 55);
+    keyLight.position.set(0, 12, 8);
+    scene.add(keyLight);
+    const rimLight = new THREE.PointLight(0xfb7185, 0.95, 48);
+    rimLight.position.set(-8, -6, -8);
+    scene.add(rimLight);
+
+    // Wireframe inner core & concentric ring rails + soft 3D altitude bounds
+    const coreGroup = new THREE.Group();
+    arenaGroup.add(coreGroup);
+
+    const corePoly = new THREE.IcosahedronGeometry(view.innerR * 0.72, 1);
+    const coreWire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(corePoly),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })
+    );
+    coreGroup.add(coreWire);
+
+    const coreShell = new THREE.Mesh(
+      new THREE.SphereGeometry(view.innerR * 0.62, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0x0c4a6e, transparent: true, opacity: 0.22, wireframe: true })
+    );
+    coreGroup.add(coreShell);
+
+    function makeRingRail(radius, yOffset, color, opacity, dashed = false) {
+      const pts = [];
+      const segs = 128;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * TWO_PI;
+        pts.push(new THREE.Vector3(Math.cos(a) * radius, yOffset, Math.sin(a) * radius));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = dashed
+        ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 0.35, gapSize: 0.35 })
+        : new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+      const line = new THREE.Line(geo, mat);
+      if (dashed) line.computeLineDistances();
+      return line;
+    }
+
+    arenaGroup.add(makeRingRail(view.innerR, 0, 0x7dd3fc, 0.62));
+    arenaGroup.add(makeRingRail(view.bandMin, 0, 0x38bdf8, 0.24, true));
+    arenaGroup.add(makeRingRail(view.bandMax, 0, 0x38bdf8, 0.22, true));
+    arenaGroup.add(makeRingRail(view.bandMax + 1.4, view.maxAlt, 0x38bdf8, 0.14, true));
+    arenaGroup.add(makeRingRail(view.bandMax + 1.4, -view.maxAlt, 0x38bdf8, 0.14, true));
+    arenaGroup.add(makeRingRail(view.horizonR * 0.72, 0, 0x1e293b, 0.35, true));
+
+    // Perspective-projected 3D arc-wall segments (coalescence bins)
+    const wallGroup = new THREE.Group();
+    arenaGroup.add(wallGroup);
+    const wallMeshes = [];
+    const segStep = TWO_PI / ARC_BINS;
+
+    for (let i = 0; i < ARC_BINS; i++) {
+      const geo = new THREE.BoxGeometry(0.42, 0.55, 0.42);
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.4,
+        transparent: true,
+        opacity: 0.85
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
+        new THREE.LineBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.75 })
+      );
+      mesh.add(edges);
+      mesh.visible = false;
+      wallGroup.add(mesh);
+      wallMeshes.push({ mesh, mat });
+    }
+
+    // 6DoF Craft Assembly (local frame: -Z forward, +Y up, +X right)
+    const avatarGroup = new THREE.Group();
+    arenaGroup.add(avatarGroup);
+
+    const craftHull = new THREE.Mesh(
+      new THREE.ConeGeometry(0.38, 1.15, 6),
+      new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.75,
+        roughness: 0.18,
+        metalness: 0.55
+      })
+    );
+    craftHull.rotation.x = -Math.PI * 0.5; // nose along -Z
+    const craftWire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.ConeGeometry(0.48, 1.28, 6)),
+      new THREE.LineBasicMaterial({ color: 0xf0f9ff, transparent: true, opacity: 0.9 })
+    );
+    craftWire.rotation.x = -Math.PI * 0.5;
+    avatarGroup.add(craftHull, craftWire);
+
+    const orbitRingA = new THREE.Mesh(
+      new THREE.TorusGeometry(0.84, 0.032, 8, 48),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72 })
+    );
+    const orbitRingB = new THREE.Mesh(
+      new THREE.TorusGeometry(1.08, 0.022, 8, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+    );
+    avatarGroup.add(orbitRingA, orbitRingB);
+
+    // Subtle 6DoF velocity vector reticle (line + tip octahedron in world space)
+    const velLineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(),
+      new THREE.Vector3(0, 0, -1)
+    ]);
+    const velLine = new THREE.Line(
+      velLineGeo,
+      new THREE.LineBasicMaterial({ color: 0x6ee7b7, transparent: true, opacity: 0.75 })
+    );
+    const velTip = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.12, 0),
+      new THREE.MeshBasicMaterial({ color: 0x6ee7b7, transparent: true, opacity: 0.85 })
+    );
+    arenaGroup.add(velLine, velTip);
+
+    // Waveform ribbon trailing/wrapping around the craft
+    const WAVE_PTS = 32;
+    const wavePositions = new Float32Array(WAVE_PTS * 3);
+    const waveGeo = new THREE.BufferGeometry();
+    waveGeo.setAttribute("position", new THREE.BufferAttribute(wavePositions, 3));
+    const waveRibbon = new THREE.Line(
+      waveGeo,
+      new THREE.LineBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.92 })
+    );
+    arenaGroup.add(waveRibbon);
+
+    // Dynamic 3D groups for shards, shockwaves & vector particles
+    const shardGroup = new THREE.Group();
+    const shockGroup = new THREE.Group();
+    const particleGroup = new THREE.Group();
+    arenaGroup.add(shardGroup, shockGroup, particleGroup);
+
+    const shardGeo = new THREE.BoxGeometry(0.52, 0.34, 0.95);
+    const shardEdgesGeo = new THREE.EdgesGeometry(shardGeo);
+    const shockGeo = new THREE.RingGeometry(0.35, 0.52, 48);
+    shockGeo.rotateX(-Math.PI * 0.5);
+    const particleGeo = new THREE.OctahedronGeometry(0.11, 0);
+
+    // Reusable scratch math objects
+    const _forward = new THREE.Vector3();
+    const _right = new THREE.Vector3();
+    const _up = new THREE.Vector3();
+    const _thrust = new THREE.Vector3();
+    const _dq = new THREE.Quaternion();
+    const _euler = new THREE.Euler(0, 0, 0, "YXZ");
+    const _camDesired = new THREE.Vector3();
+    const _camOffset = new THREE.Vector3();
+    const _camUp = new THREE.Vector3(0, 1, 0);
+    const _tmpVec = new THREE.Vector3();
+
+    function showToast(msg, duration = 1600) {
+      const toast = document.getElementById("tiltToast");
+      toast.textContent = msg;
+      toast.classList.add("is-visible");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toast.classList.remove("is-visible"), duration);
+    }
+
+    function resizeViewport() {
+      view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      view.width = window.innerWidth;
+      view.height = window.innerHeight;
+      renderer.setPixelRatio(view.dpr);
+      renderer.setSize(view.width, view.height, false);
+      camera.aspect = view.width / Math.max(1, view.height);
+      camera.updateProjectionMatrix();
+    }
+
+    function clearGroup(grp) {
+      while (grp.children.length > 0) {
+        const obj = grp.children.pop();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+          else obj.material.dispose();
+        }
+      }
+    }
+
+    function resetCraftPose() {
+      const startR = (view.bandMin + view.bandMax) * 0.5;
+      const startTheta = -Math.PI * 0.5;
+      sim.craft.pos.set(Math.cos(startTheta) * startR, 0, Math.sin(startTheta) * startR);
+      sim.craft.vel.set(0, 0, 0);
+      sim.craft.omega.set(0, 0, 0);
+      // Orient craft tangent to ring (counter-clockwise in XZ plane)
+      const tangentYaw = Math.atan2(-Math.cos(startTheta), Math.sin(startTheta));
+      _euler.set(0, tangentYaw, 0, "YXZ");
+      sim.craft.quat.setFromEuler(_euler);
+
+      sim.node.theta = startTheta;
+      sim.node.r = startR;
+      sim.node.y = 0;
+      sim.cam.initialized = false;
+      sim.cam.orbitYawOffset = 0;
+      sim.cam.orbitPitchOffset = 0;
+      sim.cam.rollCoupled = 0;
+    }
+
+    function resetDrift() {
+      sim.time = 0;
+      sim.mastery = 0;
+      sim.coherence = 1;
+      sim.pressure = 0;
+      sim.absorptionVel = 0;
+      sim.pulseEnergy = 0;
+      sim.pulseCooldown = 0;
+      sim.spawnTimer = 0;
+      sim.collapseFade = 0;
+      sim.node.phaseOffset = 0;
+
+      resetCraftPose();
+
+      sim.shards.length = 0;
+      sim.shockwaves.length = 0;
+      sim.particles.length = 0;
+      sim.coalescence.fill(0);
+
+      clearGroup(shardGroup);
+      clearGroup(shockGroup);
+      clearGroup(particleGroup);
+      updateTelemetry();
+    }
+
+    // =========================================================================
+    // 3D SHARDS, SHOCKWAVES & DISSOLUTION BURSTS
+    // =========================================================================
+    function spawnShockwave(posVec, colorHex, maxScale = 4.2) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85
+      });
+      const mesh = new THREE.Mesh(shockGeo, mat);
+      mesh.position.copy(posVec);
+      shockGroup.add(mesh);
+      sim.shockwaves.push({ mesh, mat, age: 0, maxAge: 0.65, maxScale });
+    }
+
+    function emitDissolutionBurst(posVec, count = 10, colorHex = 0x7dd3fc) {
+      for (let i = 0; i < count; i++) {
+        const a = (TWO_PI * i) / count + (Math.random() - 0.5) * 0.5;
+        const spd = 1.6 + Math.random() * 4.4;
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 });
+        const mesh = new THREE.Mesh(particleGeo, mat);
+        mesh.position.set(
+          posVec.x,
+          posVec.y + (Math.random() - 0.5) * 0.5,
+          posVec.z
+        );
+        particleGroup.add(mesh);
+        sim.particles.push({
+          mesh,
+          mat,
+          vx: Math.cos(a) * spd,
+          vy: (Math.random() - 0.35) * 2.8,
+          vz: Math.sin(a) * spd,
+          life: 0.45 + Math.random() * 0.4,
+          maxLife: 0.85
+        });
+      }
+    }
+
+    function spawnShard() {
+      const difficulty = 1 + sim.mastery * 0.04;
+      const theta = Math.random() * TWO_PI;
+      const r = view.horizonR * 0.85 + Math.random() * 1.8;
+      const y = (Math.random() - 0.5) * (view.maxAlt * 1.5);
+      const vR = (1.65 + Math.random() * 1.15) * Math.min(2.1, 0.9 + difficulty * 0.25);
+      const vTheta = (Math.random() - 0.5) * 0.55;
+      const vY = (Math.random() - 0.5) * 0.65;
+      const mass = 0.7 + Math.random() * 0.7;
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xfb7185,
+        emissive: 0xe11d48,
+        emissiveIntensity: 0.65,
+        roughness: 0.3,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.88
+      });
+      const mesh = new THREE.Mesh(shardGeo, mat);
+      const wire = new THREE.LineSegments(
+        shardEdgesGeo,
+        new THREE.LineBasicMaterial({ color: 0xfecdd3, transparent: true, opacity: 0.85 })
+      );
+      mesh.add(wire);
+      shardGroup.add(mesh);
+
+      sim.shards.push({ theta, r, y, vR, vTheta, vY, mass, mesh, mat });
+    }
+
+    function triggerHarmonicPulse() {
+      if (sim.paused || sim.pulseCooldown > 0 || sim.coherence <= 0.04) return;
+      sim.pulseEnergy = 1;
+      sim.pulseCooldown = 0.95;
+      NoiseEngine.init();
+      haptic(20);
+
+      spawnShockwave(sim.craft.pos, 0x7dd3fc, 5.4);
+      emitDissolutionBurst(sim.craft.pos, 14, 0xbae6fd);
+
+      const pulseArc = 0.98;
+      for (let i = 0; i < ARC_BINS; i++) {
+        const binTheta = (i / ARC_BINS) * TWO_PI;
+        const dist = Math.abs(shortestAngleDelta(sim.node.theta, binTheta));
+        if (dist < pulseArc) {
+          const factor = 1 - dist / pulseArc;
+          sim.coalescence[i] = Math.max(0, sim.coalescence[i] - 0.44 * factor);
+        }
+      }
+
+      for (let i = sim.shards.length - 1; i >= 0; i--) {
+        const s = sim.shards[i];
+        _tmpVec.set(Math.cos(s.theta) * s.r, s.y, Math.sin(s.theta) * s.r);
+        if (_tmpVec.distanceTo(sim.craft.pos) < 4.9) {
+          spawnShockwave(_tmpVec, 0xbae6fd, 2.5);
+          emitDissolutionBurst(_tmpVec, 9, 0x7dd3fc);
+          shardGroup.remove(s.mesh);
+          s.mat.dispose();
+          sim.shards.splice(i, 1);
+          sim.absorptionVel = Math.min(1.6, sim.absorptionVel + 0.34);
+          sim.coherence = Math.min(1, sim.coherence + 0.025);
+        }
+      }
+    }
+
+    // =========================================================================
+    // MOBILE TILT (iOS 13+ PERMISSION + CALIBRATION)
+    // =========================================================================
+    const btnTilt = document.getElementById("btnTilt");
+
+    function updateTiltButtonUI() {
+      const active = sim.tilt.enabled;
+      btnTilt.classList.toggle("is-active", active);
+      btnTilt.setAttribute("aria-pressed", String(active));
+    }
+
+    function calibrateTiltNeutral() {
+      sim.tilt.baseBeta = sim.tilt.rawBeta - 45;
+      sim.tilt.baseGamma = sim.tilt.rawGamma;
+      sim.tilt.filtPitch = 0;
+      sim.tilt.filtRoll = 0;
+      sim.tilt.filtYaw = 0;
+      showToast("TILT CALIBRATED");
+    }
+
+    function attachOrientationListener() {
+      if (attachOrientationListener._bound) return;
+      attachOrientationListener._bound = true;
+      window.addEventListener("deviceorientation", (e) => {
+        if (e.gamma === null || e.beta === null) return;
+        if (!sim.tilt.hasSample) {
+          sim.tilt.baseBeta = e.beta - 45;
+          sim.tilt.baseGamma = e.gamma;
+          sim.tilt.hasSample = true;
+        }
+        sim.tilt.rawBeta = e.beta;
+        sim.tilt.rawGamma = e.gamma;
+      }, { passive: true });
+    }
+
+    async function requestAndToggleTilt() {
+      NoiseEngine.init();
+      if (!sim.tilt.supported) {
+        sim.tilt.permission = "unsupported";
+        showToast("TILT UNSUPPORTED");
+        return;
+      }
+
+      if (sim.tilt.enabled) {
+        // Recalibrate if already active; long-press/double-click or toggle off via second tap
+        calibrateTiltNeutral();
+        return;
+      }
+
+      try {
+        if (typeof DeviceOrientationEvent.requestPermission === "function") {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res !== "granted") {
+            sim.tilt.permission = "denied";
+            sim.tilt.enabled = false;
+            updateTiltButtonUI();
+            showToast("TILT DENIED");
+            return;
+          }
+        }
+        sim.tilt.permission = "granted";
+        sim.tilt.enabled = true;
+        attachOrientationListener();
+        if (sim.tilt.hasSample) calibrateTiltNeutral();
+        updateTiltButtonUI();
+        showToast("TILT ACTIVE");
+      } catch (_) {
+        sim.tilt.permission = "denied";
+        updateTiltButtonUI();
+        showToast("TILT UNAVAILABLE");
+      }
+    }
+
+    // =========================================================================
+    // MULTI-INPUT 6DoF CONTROLS (KEYBOARD, POINTER/TOUCH, GAMEPAD)
+    // =========================================================================
+    function pollGamepadAnalog() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      let surge = 0, strafe = 0, pitch = 0, yaw = 0, roll = 0, heave = 0, pulse = 0, found = false;
+      const dz = 0.16;
+
+      for (let i = 0; i < pads.length; i++) {
+        const gp = pads[i];
+        if (!gp) continue;
+        found = true;
+        strafe = applyDeadzone(gp.axes[0] || 0, dz);
+        surge = -applyDeadzone(gp.axes[1] || 0, dz);
+        yaw = -applyDeadzone(gp.axes[2] || 0, dz);
+        pitch = -applyDeadzone(gp.axes[3] || 0, dz);
+
+        const lb = gp.buttons[4]?.pressed ? 1 : 0;
+        const rb = gp.buttons[5]?.pressed ? 1 : 0;
+        roll = rb - lb;
+
+        const lt = gp.buttons[6]?.value || 0;
+        const rt = gp.buttons[7]?.value || 0;
+        heave = rt - lt;
+
+        const face = (gp.buttons[0]?.pressed || gp.buttons[2]?.pressed) ? 1 : 0;
+        pulse = Math.max(pulse, face);
+        break;
+      }
+
+      sim.gamepad.connected = found;
+      sim.gamepad.surge = surge;
+      sim.gamepad.strafe = strafe;
+      sim.gamepad.pitch = pitch;
+      sim.gamepad.yaw = yaw;
+      sim.gamepad.roll = roll;
+      sim.gamepad.heave = heave;
+      sim.gamepad.pulse = pulse;
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      NoiseEngine.init();
+      if (sim.paused) return;
+
+      if (sim.pointer.primaryId === null) {
+        sim.pointer.primaryId = e.pointerId;
+        sim.pointer.lastX = e.clientX;
+        sim.pointer.lastY = e.clientY;
+        sim.pointer.movedDist = 0;
+        sim.pointer.active = true;
+        sim.pointer.orbitDragging = e.shiftKey || e.buttons === 2;
+        canvas.setPointerCapture(e.pointerId);
+      } else if (sim.pointer.secondaryId === null) {
+        // Two-finger tap triggers harmonic pulse
+        sim.pointer.secondaryId = e.pointerId;
+        triggerHarmonicPulse();
+      }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!sim.pointer.active || e.pointerId !== sim.pointer.primaryId) return;
+      const dx = e.clientX - sim.pointer.lastX;
+      const dy = e.clientY - sim.pointer.lastY;
+      sim.pointer.lastX = e.clientX;
+      sim.pointer.lastY = e.clientY;
+      sim.pointer.movedDist += Math.hypot(dx, dy);
+
+      if (sim.pointer.orbitDragging || e.shiftKey || e.buttons === 2) {
+        sim.cam.orbitYawOffset = clamp(sim.cam.orbitYawOffset - dx * 0.006, -1.4, 1.4);
+        sim.cam.orbitPitchOffset = clamp(sim.cam.orbitPitchOffset + dy * 0.005, -0.6, 0.7);
+      } else {
+        sim.pointer.steerYaw = clamp(sim.pointer.steerYaw - dx * 0.045, -1.2, 1.2);
+        sim.pointer.steerPitch = clamp(sim.pointer.steerPitch - dy * 0.045, -1.2, 1.2);
+        sim.pointer.surgeBias = clamp(sim.pointer.surgeBias - dy * 0.02, -0.6, 1.0);
+      }
+    });
+
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    function releasePointer(e) {
+      if (e.pointerId === sim.pointer.secondaryId) {
+        sim.pointer.secondaryId = null;
+        return;
+      }
+      if (e.pointerId !== sim.pointer.primaryId) return;
+
+      const now = performance.now();
+      if (sim.pointer.movedDist < 8) {
+        if (now - sim.pointer.lastTapTime < 320) {
+          triggerHarmonicPulse();
+        }
+        sim.pointer.lastTapTime = now;
+      }
+      sim.pointer.active = false;
+      sim.pointer.primaryId = null;
+      sim.pointer.orbitDragging = false;
+      sim.pointer.steerPitch = 0;
+      sim.pointer.steerYaw = 0;
+      sim.pointer.surgeBias = 0;
+    }
+    canvas.addEventListener("pointerup", releasePointer);
+    canvas.addEventListener("pointercancel", releasePointer);
+
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      NoiseEngine.init();
+      sim.keys[e.code] = true;
+
+      if (e.code === "KeyP" || e.code === "Escape") togglePause();
+      if (e.code === "KeyR" && e.shiftKey) resetDrift();
+      if (e.code === "KeyT") requestAndToggleTilt();
+      if (e.code === "Space" || e.code === "KeyF" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+        if (e.code !== "ShiftLeft" && e.code !== "ShiftRight") triggerHarmonicPulse();
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      sim.keys[e.code] = false;
+    });
+
+    // =========================================================================
+    // 6DoF KINEMATICS, SIMULATION STEP & 3D SYNC
+    // =========================================================================
+    function stepSimulation(dt) {
+      sim.time += dt;
+      pollGamepadAnalog();
+
+      if (sim.paused) {
+        NoiseEngine.modulate({
+          proximity: 0,
+          pressure: sim.pressure,
+          absorptionVel: 0,
+          speedNorm: 0,
+          pulseActive: false,
+          paused: true
+        });
+        return;
+      }
+
+      if (sim.coherence <= 0.001) {
+        sim.collapseFade = Math.min(1, sim.collapseFade + dt * 1.4);
+        if (sim.collapseFade >= 1) resetDrift();
+        return;
+      }
+
+      sim.pulseCooldown = Math.max(0, sim.pulseCooldown - dt);
+      sim.pulseEnergy = Math.max(0, sim.pulseEnergy - dt * 2.2);
+      sim.absorptionVel = Math.max(0, sim.absorptionVel - dt * 1.6);
+
+      // Decay pointer steering impulses smoothly
+      sim.pointer.steerPitch *= Math.exp(-9 * dt);
+      sim.pointer.steerYaw *= Math.exp(-9 * dt);
+      sim.pointer.surgeBias *= Math.exp(-5 * dt);
+      if (!sim.pointer.active) {
+        sim.cam.orbitYawOffset *= Math.exp(-2.2 * dt);
+        sim.cam.orbitPitchOffset *= Math.exp(-2.2 * dt);
+      }
+
+      // Gather 6DoF control commands
+      let surgeCmd = sim.gamepad.surge + sim.pointer.surgeBias;
+      let strafeCmd = sim.gamepad.strafe;
+      let heaveCmd = sim.gamepad.heave;
+
+      let pitchCmd = sim.gamepad.pitch + sim.pointer.steerPitch;
+      let yawCmd = sim.gamepad.yaw + sim.pointer.steerYaw;
+      let rollCmd = sim.gamepad.roll;
+
+      if (sim.keys["KeyW"]) surgeCmd += 1;
+      if (sim.keys["KeyS"]) surgeCmd -= 1;
+      if (sim.keys["KeyD"]) strafeCmd += 1;
+      if (sim.keys["KeyA"]) strafeCmd -= 1;
+      if (sim.keys["KeyC"]) heaveCmd += 1;
+      if (sim.keys["KeyZ"] || sim.keys["ControlLeft"]) heaveCmd -= 1;
+
+      if (sim.keys["ArrowUp"]) pitchCmd += 1;
+      if (sim.keys["ArrowDown"]) pitchCmd -= 1;
+      if (sim.keys["ArrowLeft"]) yawCmd += 1;
+      if (sim.keys["ArrowRight"]) yawCmd -= 1;
+      if (sim.keys["KeyE"]) rollCmd += 1;
+      if (sim.keys["KeyQ"]) rollCmd -= 1;
+
+      if (sim.gamepad.pulse > 0.65) triggerHarmonicPulse();
+
+      // Mobile tilt mapping (calibrated, deadzoned, low-pass filtered)
+      if (sim.tilt.enabled && sim.tilt.hasSample) {
+        const pitchNorm = clamp((sim.tilt.rawBeta - 45 - sim.tilt.baseBeta) / 28, -1, 1);
+        const rollNorm = clamp((sim.tilt.rawGamma - sim.tilt.baseGamma) / 28, -1, 1);
+        const pDz = applyDeadzone(pitchNorm, 0.12);
+        const rDz = applyDeadzone(rollNorm, 0.12);
+
+        const lp = Math.min(1, dt * 11);
+        sim.tilt.filtPitch += (pDz - sim.tilt.filtPitch) * lp;
+        sim.tilt.filtRoll += (rDz - sim.tilt.filtRoll) * lp;
+
+        pitchCmd += -sim.tilt.filtPitch * 1.15;
+        rollCmd += sim.tilt.filtRoll * 1.25;
+        yawCmd += -sim.tilt.filtRoll * 0.45;
+        surgeCmd += clamp(-sim.tilt.filtPitch * 0.45, -0.35, 0.55);
+      } else {
+        sim.tilt.filtPitch *= Math.exp(-8 * dt);
+        sim.tilt.filtRoll *= Math.exp(-8 * dt);
+      }
+
+      surgeCmd = clamp(surgeCmd, -1.2, 1.4);
+      strafeCmd = clamp(strafeCmd, -1.2, 1.2);
+      heaveCmd = clamp(heaveCmd, -1.2, 1.2);
+      pitchCmd = clamp(pitchCmd, -1.6, 1.6);
+      yawCmd = clamp(yawCmd, -1.6, 1.6);
+      rollCmd = clamp(rollCmd, -1.6, 1.6);
+
+      // Rotational torque -> local angular velocity (wx, wy, wz)
+      const torqueAccel = 6.2;
+      sim.craft.omega.x += pitchCmd * torqueAccel * dt;
+      sim.craft.omega.y += yawCmd * torqueAccel * dt;
+      sim.craft.omega.z += rollCmd * torqueAccel * dt;
+
+      const angDamp = Math.exp(-5.4 * dt);
+      sim.craft.omega.multiplyScalar(angDamp);
+
+      // Integrate orientation quaternion from local angular velocity
+      const omegaMag = sim.craft.omega.length();
+      if (omegaMag > 1e-5) {
+        _tmpVec.copy(sim.craft.omega).multiplyScalar(1 / omegaMag);
+        _dq.setFromAxisAngle(_tmpVec, omegaMag * dt);
+        sim.craft.quat.multiply(_dq).normalize();
+      }
+
+      // Local thrust -> world linear acceleration
+      _right.set(1, 0, 0).applyQuaternion(sim.craft.quat);
+      _up.set(0, 1, 0).applyQuaternion(sim.craft.quat);
+      _forward.set(0, 0, -1).applyQuaternion(sim.craft.quat);
+
+      const thrustAccel = 14.5;
+      _thrust
+        .set(0, 0, 0)
+        .addScaledVector(_forward, surgeCmd * thrustAccel)
+        .addScaledVector(_right, strafeCmd * thrustAccel * 0.9)
+        .addScaledVector(_up, heaveCmd * thrustAccel * 0.85);
+
+      sim.craft.vel.addScaledVector(_thrust, dt);
+      sim.craft.vel.multiplyScalar(Math.exp(-2.6 * dt));
+
+      const maxSpeed = 13.5;
+      if (sim.craft.vel.length() > maxSpeed) {
+        sim.craft.vel.setLength(maxSpeed);
+      }
+
+      // Integrate position & apply soft 3D radial/altitude boundary containment
+      sim.craft.pos.addScaledVector(sim.craft.vel, dt);
+
+      const horizDist = Math.hypot(sim.craft.pos.x, sim.craft.pos.z);
+      const minR = view.bandMin - 0.35;
+      const maxR = view.bandMax + 1.35;
+
+      if (horizDist > 0.001) {
+        const nx = sim.craft.pos.x / horizDist;
+        const nz = sim.craft.pos.z / horizDist;
+        if (horizDist < minR) {
+          const pen = minR - horizDist;
+          sim.craft.pos.x += nx * pen;
+          sim.craft.pos.z += nz * pen;
+          const vRad = sim.craft.vel.x * nx + sim.craft.vel.z * nz;
+          if (vRad < 0) {
+            sim.craft.vel.x -= nx * vRad * 1.45;
+            sim.craft.vel.z -= nz * vRad * 1.45;
+          }
+        } else if (horizDist > maxR) {
+          const pen = horizDist - maxR;
+          sim.craft.pos.x -= nx * pen;
+          sim.craft.pos.z -= nz * pen;
+          const vRad = sim.craft.vel.x * nx + sim.craft.vel.z * nz;
+          if (vRad > 0) {
+            sim.craft.vel.x -= nx * vRad * 1.45;
+            sim.craft.vel.z -= nz * vRad * 1.45;
+          }
+        }
+      }
+
+      if (sim.craft.pos.y > view.maxAlt) {
+        sim.craft.pos.y = view.maxAlt;
+        if (sim.craft.vel.y > 0) sim.craft.vel.y *= -0.45;
+      } else if (sim.craft.pos.y < -view.maxAlt) {
+        sim.craft.pos.y = -view.maxAlt;
+        if (sim.craft.vel.y < 0) sim.craft.vel.y *= -0.45;
+      }
+
+      // Derive radial/angular telemetry from 6DoF world position
+      sim.node.theta = wrapAngle(Math.atan2(sim.craft.pos.z, sim.craft.pos.x));
+      sim.node.r = Math.hypot(sim.craft.pos.x, sim.craft.pos.z);
+      sim.node.y = sim.craft.pos.y;
+      const speed = sim.craft.vel.length();
+      sim.node.phaseOffset += (2.4 + speed * 0.55 + sim.pulseEnergy * 6) * dt;
+
+      // Spawn incoming shards
+      sim.spawnTimer -= dt;
+      const spawnInterval = Math.max(0.26, 0.92 - sim.mastery * 0.012);
+      if (sim.spawnTimer <= 0) {
+        spawnShard();
+        sim.spawnTimer = spawnInterval;
+      }
+
+      // Update shards & 3D absorption / impacts
+      let proximity = 0;
+      for (let i = sim.shards.length - 1; i >= 0; i--) {
+        const s = sim.shards[i];
+        s.r -= s.vR * dt;
+        s.theta = wrapAngle(s.theta + s.vTheta * dt);
+        s.y = clamp(s.y + s.vY * dt, -view.maxAlt * 1.1, view.maxAlt * 1.1);
+
+        _tmpVec.set(Math.cos(s.theta) * s.r, s.y, Math.sin(s.theta) * s.r);
+        const distToCraft = _tmpVec.distanceTo(sim.craft.pos);
+        const absorbRadius = 1.45 + sim.pulseEnergy * 1.85;
+
+        proximity = Math.max(proximity, clamp(1 - distToCraft / 12.5, 0, 1));
+
+        if (distToCraft < absorbRadius) {
+          spawnShockwave(_tmpVec, 0x7dd3fc, 2.1);
+          emitDissolutionBurst(_tmpVec, 8, 0x7dd3fc);
+          shardGroup.remove(s.mesh);
+          s.mat.dispose();
+          sim.shards.splice(i, 1);
+          sim.absorptionVel = Math.min(1.6, sim.absorptionVel + 0.3);
+          sim.coherence = Math.min(1, sim.coherence + 0.018 * s.mass);
+          continue;
+        }
+
+        if (s.r <= view.innerR + 0.35) {
+          const bin = Math.floor((s.theta / TWO_PI) * ARC_BINS) % ARC_BINS;
+          for (let k = -2; k <= 2; k++) {
+            const idx = (bin + k + ARC_BINS) % ARC_BINS;
+            const weight = (3 - Math.abs(k)) / 3;
+            sim.coalescence[idx] = Math.min(1, sim.coalescence[idx] + 0.16 * s.mass * weight);
+          }
+          spawnShockwave(_tmpVec, 0xfb7185, 1.8);
+          emitDissolutionBurst(_tmpVec, 6, 0xfb7185);
+          shardGroup.remove(s.mesh);
+          s.mat.dispose();
+          sim.shards.splice(i, 1);
+        }
+
+        s.mesh.position.copy(_tmpVec);
+        s.mesh.rotation.set(s.y * 0.25, -s.theta + Math.PI * 0.5, 0);
+      }
+
+      // Shave coalescing arc walls & compute pressure
+      const nodeBin = Math.floor((sim.node.theta / TWO_PI) * ARC_BINS) % ARC_BINS;
+      let pressureSum = 0;
+      let highArcs = 0;
+
+      for (let i = 0; i < ARC_BINS; i++) {
+        const dBin = Math.min(Math.abs(i - nodeBin), ARC_BINS - Math.abs(i - nodeBin));
+        if (dBin <= 3 && sim.node.r <= view.bandMin + 1.15 && Math.abs(sim.node.y) < 1.8) {
+          const shave = (0.36 + sim.pulseEnergy * 0.65) * dt;
+          if (sim.coalescence[i] > 0.02) {
+            sim.absorptionVel = Math.min(1.6, sim.absorptionVel + shave * 1.4);
+          }
+          sim.coalescence[i] = Math.max(0, sim.coalescence[i] - shave);
+        } else {
+          sim.coalescence[i] = Math.max(0, sim.coalescence[i] - 0.015 * dt);
+        }
+
+        pressureSum += sim.coalescence[i];
+        if (sim.coalescence[i] > 0.72) highArcs++;
+
+        const val = sim.coalescence[i];
+        const cell = wallMeshes[i];
+        if (val > 0.02) {
+          const a = (i + 0.5) * segStep;
+          const heightScale = 0.25 + val * 3.2;
+          cell.mesh.visible = true;
+          cell.mesh.position.set(
+            Math.cos(a) * (view.innerR + 0.18 + val * 0.42),
+            heightScale * 0.26,
+            Math.sin(a) * (view.innerR + 0.18 + val * 0.42)
+          );
+          cell.mesh.rotation.y = -a;
+          cell.mesh.scale.set(1, heightScale, 0.8 + val * 0.7);
+          const hot = val > 0.72;
+          cell.mat.color.setHex(hot ? 0xfb7185 : 0xf59e0b);
+          cell.mat.emissive.setHex(hot ? 0xe11d48 : 0xd97706);
+          cell.mat.emissiveIntensity = 0.35 + val * 0.85;
+        } else {
+          cell.mesh.visible = false;
+        }
+      }
+
+      sim.pressure = Math.min(1, (pressureSum / ARC_BINS) * 2.1 + highArcs * 0.03);
+      const erosion = Math.max(0, sim.pressure - 0.34) * 0.15 * dt;
+      sim.coherence = Math.max(0, sim.coherence - erosion);
+      sim.mastery += dt;
+
+      // Update shockwaves
+      for (let i = sim.shockwaves.length - 1; i >= 0; i--) {
+        const sw = sim.shockwaves[i];
+        sw.age += dt;
+        const t = sw.age / sw.maxAge;
+        if (t >= 1) {
+          shockGroup.remove(sw.mesh);
+          sw.mat.dispose();
+          sim.shockwaves.splice(i, 1);
+          continue;
+        }
+        const scale = 0.4 + t * sw.maxScale;
+        sw.mesh.scale.set(scale, scale, scale);
+        sw.mat.opacity = (1 - t) * 0.8;
+      }
+
+      // Update 3D particles
+      for (let i = sim.particles.length - 1; i >= 0; i--) {
+        const pt = sim.particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          particleGroup.remove(pt.mesh);
+          pt.mat.dispose();
+          sim.particles.splice(i, 1);
+          continue;
+        }
+        pt.mesh.position.x += pt.vx * dt;
+        pt.mesh.position.y += pt.vy * dt;
+        pt.mesh.position.z += pt.vz * dt;
+        pt.vx *= 0.94;
+        pt.vy *= 0.92;
+        pt.vz *= 0.94;
+        pt.mat.opacity = Math.max(0, pt.life / pt.maxLife);
+      }
+
+      // Sync 6DoF craft transform & gimbals
+      avatarGroup.position.copy(sim.craft.pos);
+      avatarGroup.quaternion.copy(sim.craft.quat);
+      orbitRingA.rotation.x = sim.time * 2.2;
+      orbitRingA.rotation.y = sim.time * 1.4;
+      orbitRingB.rotation.y = -sim.time * 1.9;
+      orbitRingB.rotation.z = sim.time * 1.1;
+
+      // Velocity vector reticle
+      const velPosAttr = velLineGeo.getAttribute("position");
+      velPosAttr.setXYZ(0, sim.craft.pos.x, sim.craft.pos.y, sim.craft.pos.z);
+      const vScale = Math.min(3.2, speed * 0.24);
+      _tmpVec.copy(sim.craft.pos).addScaledVector(sim.craft.vel, vScale * 0.14);
+      velPosAttr.setXYZ(1, _tmpVec.x, _tmpVec.y, _tmpVec.z);
+      velPosAttr.needsUpdate = true;
+      velTip.position.copy(_tmpVec);
+      velTip.visible = speed > 0.35;
+
+      // Waveform ribbon trailing from craft local basis
+      const posAttr = waveGeo.getAttribute("position");
+      const ribbonSpan = 1.45 * (0.35 + sim.coherence * 0.65);
+      for (let i = 0; i < WAVE_PTS; i++) {
+        const u = i / (WAVE_PTS - 1);
+        const waveSide = Math.sin(u * Math.PI * 4 + sim.node.phaseOffset) * (0.34 + sim.pulseEnergy * 0.38);
+        const waveUp = Math.cos(u * Math.PI * 2 + sim.time * 5) * 0.16;
+        _tmpVec
+          .set(waveSide, waveUp, u * ribbonSpan + 0.45)
+          .applyQuaternion(sim.craft.quat)
+          .add(sim.craft.pos);
+        posAttr.setXYZ(i, _tmpVec.x, _tmpVec.y, _tmpVec.z);
+      }
+      posAttr.needsUpdate = true;
+
+      // Subtle core rotation
+      coreGroup.rotation.y += 0.35 * dt;
+      coreGroup.rotation.x = Math.sin(sim.time * 0.6) * 0.18;
+
+      // 6DoF Chase/Spring Camera behind craft's local basis
+      _forward.set(0, 0, -1).applyQuaternion(sim.craft.quat);
+      _up.set(0, 1, 0).applyQuaternion(sim.craft.quat);
+      _camOffset
+        .copy(_forward)
+        .multiplyScalar(-7.8)
+        .addScaledVector(_up, 2.85);
+
+      if (Math.abs(sim.cam.orbitYawOffset) > 0.001 || Math.abs(sim.cam.orbitPitchOffset) > 0.001) {
+        _euler.set(sim.cam.orbitPitchOffset, sim.cam.orbitYawOffset, 0, "YXZ");
+        _camOffset.applyEuler(_euler);
+      }
+
+      _camDesired.copy(sim.craft.pos).add(_camOffset);
+
+      if (!sim.cam.initialized) {
+        sim.cam.pos.copy(_camDesired);
+        sim.cam.lookAt.copy(sim.craft.pos).addScaledVector(_forward, 4.5);
+        sim.cam.initialized = true;
+      } else {
+        const lag = 1 - Math.exp(-6.2 * dt);
+        sim.cam.pos.lerp(_camDesired, lag);
+        _tmpVec.copy(sim.craft.pos).addScaledVector(_forward, 4.5).addScaledVector(sim.craft.vel, 0.12);
+        sim.cam.lookAt.lerp(_tmpVec, 1 - Math.exp(-10 * dt));
+      }
+
+      // Subtle coupled roll on camera up vector
+      const targetRoll = clamp(-sim.craft.omega.z * 0.16, -0.28, 0.28);
+      sim.cam.rollCoupled += (targetRoll - sim.cam.rollCoupled) * Math.min(1, dt * 6);
+      _camUp.set(Math.sin(sim.cam.rollCoupled), Math.cos(sim.cam.rollCoupled), 0);
+
+      camera.up.copy(_camUp);
+      camera.position.copy(sim.cam.pos);
+      camera.lookAt(sim.cam.lookAt);
+
+      NoiseEngine.modulate({
+        proximity,
+        pressure: sim.pressure,
+        absorptionVel: sim.absorptionVel,
+        speedNorm: clamp(speed / maxSpeed, 0, 1),
+        pulseActive: sim.pulseEnergy > 0.15,
+        paused: false
+      });
+
+      updateTelemetry();
+    }
+
+    function updateTelemetry() {
+      const chargeRatio = Math.max(0, Math.min(1, 1 - sim.pulseCooldown / 0.95));
+      const chargePct = Math.round(chargeRatio * 100);
+      const speed = sim.craft.vel.length();
+      const tiltLabel = sim.tilt.enabled ? "TILT ON" : "TILT OFF";
+
+      document.getElementById("masteryReadout").textContent = `${sim.mastery.toFixed(2)}s`;
+      document.getElementById("coherenceReadout").textContent =
+        `COHESION ${Math.round(sim.coherence * 100)}% • ALT ${sim.node.y >= 0 ? "+" : ""}${sim.node.y.toFixed(1)}`;
+      document.getElementById("pressureReadout").textContent = `CHARGE ${chargePct}%`;
+      document.getElementById("kinematicReadout").textContent = `VEL ${speed.toFixed(1)} • ${tiltLabel}`;
+      document.getElementById("fluxFill").style.transform = `scaleX(${chargeRatio})`;
+    }
+
+    // =========================================================================
+    // CORNER CONTROLS & LOOP
+    // =========================================================================
+    const btnAudio = document.getElementById("btnAudio");
+    const btnPause = document.getElementById("btnPause");
+    const btnReset = document.getElementById("btnReset");
+    const stateTag = document.getElementById("stateTag");
+
+    function togglePause() {
+      sim.paused = !sim.paused;
+      btnPause.setAttribute("aria-pressed", String(sim.paused));
+      stateTag.classList.toggle("is-visible", sim.paused);
+    }
+
+    btnTilt.addEventListener("click", requestAndToggleTilt);
+
+    btnAudio.addEventListener("click", () => {
+      const next = NoiseEngine.setEnabled(!NoiseEngine.isEnabled());
+      btnAudio.setAttribute("aria-pressed", String(!next));
+    });
+
+    btnPause.addEventListener("click", togglePause);
+    btnReset.addEventListener("click", () => {
+      NoiseEngine.init();
+      resetDrift();
+    });
+
+    window.addEventListener("resize", resizeViewport);
+
+    let lastFrame = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+      lastFrame = now;
+      stepSimulation(dt);
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    }
+
+    resizeViewport();
+    resetDrift();
+    updateTiltButtonUI();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

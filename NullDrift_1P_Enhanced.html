@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NullDrift 1P — Enhanced</title>
+  <style>
+    /* =========================================================================
+       NULLDRIFT 1P ENHANCED — FULL-BLEED RADIAL VIEWPORT & MINIMAL TELEMETRY
+       ========================================================================= */
+    :root {
+      --nd-void: #04070d;
+      --nd-ink: rgba(226, 238, 248, 0.90);
+      --nd-muted: rgba(148, 174, 196, 0.56);
+      --nd-glass: rgba(10, 18, 30, 0.45);
+      --nd-stroke: rgba(186, 224, 255, 0.16);
+      --nd-accent: #7dd3fc;
+      --nd-echo: #67e8f9;
+      --nd-gold: #fcd34d;
+      --nd-tension: #fb7185;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 50%, #0b1829 0%, #060c16 48%, var(--nd-void) 100%);
+      color: var(--nd-ink);
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #driftCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* Non-intrusive corner telemetry */
+    .nd-telemetry {
+      position: fixed;
+      z-index: 10;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .nd-top-left {
+      top: 18px;
+      left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nd-brand-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .nd-brand {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--nd-ink);
+      opacity: 0.92;
+    }
+
+    .nd-phase {
+      font-size: 10px;
+      color: var(--nd-gold);
+      opacity: 0.85;
+    }
+
+    .nd-mastery-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .nd-mastery {
+      font-size: 24px;
+      font-weight: 300;
+      letter-spacing: 0.08em;
+      color: var(--nd-accent);
+      line-height: 1.05;
+    }
+
+    .nd-resonance {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--nd-gold);
+      opacity: 0.88;
+    }
+
+    .nd-sub {
+      font-size: 10px;
+      color: var(--nd-muted);
+    }
+
+    .nd-bottom-left {
+      bottom: 18px;
+      left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 10px;
+      color: var(--nd-muted);
+    }
+
+    .nd-meter-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .nd-meter-track {
+      width: 112px;
+      height: 2px;
+      background: rgba(148, 174, 196, 0.18);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .nd-meter-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, var(--nd-tension), var(--nd-accent));
+      transform-origin: left center;
+      transition: transform 0.08s linear;
+    }
+
+    .nd-pulse-fill {
+      background: linear-gradient(90deg, #38bdf8, #fde68a);
+    }
+
+    /* Minimal translucent corner icon controls */
+    .nd-controls {
+      position: fixed;
+      top: 16px;
+      right: 18px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nd-icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid var(--nd-stroke);
+      background: var(--nd-glass);
+      backdrop-filter: blur(12px);
+      color: var(--nd-ink);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.18s ease, background 0.18s ease;
+    }
+
+    .nd-icon-btn:hover {
+      border-color: rgba(186, 224, 255, 0.42);
+      background: rgba(18, 32, 52, 0.68);
+    }
+
+    .nd-icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    .nd-icon-btn[aria-pressed="true"] {
+      border-color: rgba(251, 113, 133, 0.55);
+      color: #fda4af;
+    }
+
+    .nd-icon-btn svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .nd-veil-tag {
+      position: fixed;
+      bottom: 18px;
+      right: 20px;
+      z-index: 15;
+      pointer-events: none;
+      font-size: 10px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--nd-muted);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      text-align: right;
+    }
+
+    .nd-veil-tag.is-visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="driftCanvas" aria-label="NullDrift 1P enhanced radial ring"></canvas>
+
+  <!-- Corner Telemetry -->
+  <div class="nd-telemetry nd-top-left">
+    <div class="nd-brand-row">
+      <div class="nd-brand">NullDrift 1P</div>
+      <div id="phaseReadout" class="nd-phase">PHASE I</div>
+    </div>
+    <div class="nd-mastery-row">
+      <div id="masteryReadout" class="nd-mastery">0.00</div>
+      <div id="resonanceReadout" class="nd-resonance">RES ×1</div>
+    </div>
+    <div id="coherenceReadout" class="nd-sub">COHERENCE 100% · BEST 0.00</div>
+  </div>
+
+  <div class="nd-telemetry nd-bottom-left">
+    <div class="nd-meter-row">
+      <span style="width:38px">PULSE</span>
+      <div class="nd-meter-track">
+        <div id="pulseFill" class="nd-meter-fill nd-pulse-fill"></div>
+      </div>
+      <span id="pulseReadout">READY</span>
+    </div>
+    <div class="nd-meter-row">
+      <span style="width:38px">FLUX</span>
+      <div class="nd-meter-track">
+        <div id="fluxFill" class="nd-meter-fill"></div>
+      </div>
+      <span id="pressureReadout">PRESSURE 0.00</span>
+    </div>
+  </div>
+
+  <!-- Minimal Corner Controls (Audio Toggle, Pause/Resume, Reset) -->
+  <div class="nd-controls">
+    <button id="btnAudio" class="nd-icon-btn" type="button" aria-label="Toggle continuous noise" aria-pressed="false" title="Audio Bed">
+      <svg id="iconAudio" viewBox="0 0 24 24">
+        <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+        <path d="M18.5 5.5a9 9 0 0 1 0 13"></path>
+      </svg>
+    </button>
+    <button id="btnPause" class="nd-icon-btn" type="button" aria-label="Pause or resume" aria-pressed="false" title="Pause / Resume (P)">
+      <svg id="iconPause" viewBox="0 0 24 24">
+        <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+        <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+      </svg>
+    </button>
+    <button id="btnReset" class="nd-icon-btn" type="button" aria-label="Reset drift" title="Reset (R)">
+      <svg viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+        <path d="M3 3v5h5"></path>
+      </svg>
+    </button>
+  </div>
+
+  <div id="stateTag" class="nd-veil-tag">SUSPENDED</div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    // =========================================================================
+    // CONTINUOUS FILTERED NOISE + SUBTLE HARMONIC RESONANCE ENGINE
+    // =========================================================================
+    const NoiseEngine = (() => {
+      let ctx = null;
+      let masterGain = null;
+      let bedFilter = null;
+      let resFilter = null;
+      let pulseGain = null;
+      let subOsc = null;
+      let subGain = null;
+      let enabled = true;
+      let started = false;
+
+      function createNoiseBuffer(audioCtx, seconds = 4) {
+        const length = Math.floor(audioCtx.sampleRate * seconds);
+        const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < length; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99886 * b0 + white * 0.0555179;
+          b1 = 0.99332 * b1 + white * 0.0750759;
+          b2 = 0.96900 * b2 + white * 0.1538520;
+          b3 = 0.86650 * b3 + white * 0.3104856;
+          b4 = 0.55000 * b4 + white * 0.5329522;
+          b5 = -0.7616 * b5 - white * 0.0168980;
+          data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+          b6 = white * 0.115926;
+        }
+        return buffer;
+      }
+
+      function init() {
+        if (started) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        try {
+          ctx = new AudioCtx();
+          const buffer = createNoiseBuffer(ctx, 4);
+
+          const srcBed = ctx.createBufferSource();
+          srcBed.buffer = buffer;
+          srcBed.loop = true;
+
+          bedFilter = ctx.createBiquadFilter();
+          bedFilter.type = "lowpass";
+          bedFilter.frequency.value = 240;
+          bedFilter.Q.value = 0.7;
+
+          const srcRes = ctx.createBufferSource();
+          srcRes.buffer = buffer;
+          srcRes.loop = true;
+
+          resFilter = ctx.createBiquadFilter();
+          resFilter.type = "bandpass";
+          resFilter.frequency.value = 520;
+          resFilter.Q.value = 4.2;
+
+          pulseGain = ctx.createGain();
+          pulseGain.gain.value = 0.14;
+
+          subOsc = ctx.createOscillator();
+          subOsc.type = "sine";
+          subOsc.frequency.value = 55;
+          subGain = ctx.createGain();
+          subGain.gain.value = 0.035;
+
+          masterGain = ctx.createGain();
+          masterGain.gain.value = enabled ? 0.36 : 0.0;
+
+          srcBed.connect(bedFilter);
+          bedFilter.connect(masterGain);
+
+          srcRes.connect(resFilter);
+          resFilter.connect(pulseGain);
+          pulseGain.connect(masterGain);
+
+          subOsc.connect(subGain);
+          subGain.connect(masterGain);
+
+          masterGain.connect(ctx.destination);
+
+          srcBed.start();
+          srcRes.start();
+          subOsc.start();
+          started = true;
+        } catch (_) {}
+      }
+
+      function setEnabled(next) {
+        enabled = next;
+        if (!started && enabled) init();
+        if (ctx && ctx.state === "suspended" && enabled) {
+          ctx.resume().catch(() => {});
+        }
+        if (masterGain && ctx) {
+          masterGain.gain.setTargetAtTime(enabled ? 0.36 : 0.0, ctx.currentTime, 0.08);
+        }
+        return enabled;
+      }
+
+      function ping(freq = 330, duration = 0.16, gainVal = 0.08) {
+        if (!started || !ctx || !enabled) return;
+        try {
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.45, now + duration);
+          g.gain.setValueAtTime(gainVal, now);
+          g.gain.exponentialRampToValueAtTime(0.0005, now + duration);
+          osc.connect(g);
+          g.connect(masterGain);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (_) {}
+      }
+
+      function modulate({ proximity, pressure, absorptionVel, pulseActive, paused, resonance }) {
+        if (!started || !ctx || !enabled) return;
+        const now = ctx.currentTime;
+        const targetMaster = paused ? 0.03 : 0.36;
+        const lpFreq = paused ? 110 : 180 + proximity * 520 + pressure * 440;
+        const bpFreq = 320 + absorptionVel * 1400 + pressure * 900 + (pulseActive ? 650 : 0);
+        const bpQ = 2.2 + pressure * 7.5 + (pulseActive ? 3.5 : 0);
+        const resLevel = paused ? 0.02 : 0.12 + Math.min(0.45, absorptionVel * 0.45) + (pulseActive ? 0.25 : 0);
+        const subFreq = 52 + pressure * 38 + (resonance - 1) * 7;
+
+        masterGain.gain.setTargetAtTime(targetMaster, now, 0.09);
+        bedFilter.frequency.setTargetAtTime(lpFreq, now, 0.08);
+        resFilter.frequency.setTargetAtTime(bpFreq, now, 0.06);
+        resFilter.Q.setTargetAtTime(bpQ, now, 0.08);
+        pulseGain.gain.setTargetAtTime(resLevel, now, 0.05);
+        subOsc.frequency.setTargetAtTime(subFreq, now, 0.12);
+        subGain.gain.setTargetAtTime(paused ? 0.005 : 0.03 + pressure * 0.05, now, 0.1);
+      }
+
+      return { init, setEnabled, modulate, ping, isEnabled: () => enabled };
+    })();
+
+    // =========================================================================
+    // RADIAL TOPOLOGY & ENHANCED SIMULATION STATE
+    // =========================================================================
+    const TWO_PI = Math.PI * 2;
+    const ARC_BINS = 72;
+    const STORAGE_KEY = "nulldrift_1p_best_mastery";
+
+    function wrapAngle(a) {
+      let r = a % TWO_PI;
+      if (r < 0) r += TWO_PI;
+      return r;
+    }
+
+    function shortestAngleDelta(from, to) {
+      let d = wrapAngle(to) - wrapAngle(from);
+      if (d > Math.PI) d -= TWO_PI;
+      if (d < -Math.PI) d += TWO_PI;
+      return d;
+    }
+
+    function romanPhase(p) {
+      return ["I", "II", "III", "IV", "V", "VI"][Math.min(5, p - 1)] || String(p);
+    }
+
+    const canvas = document.getElementById("driftCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const view = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      dpr: Math.min(window.devicePixelRatio || 1, 2),
+      cx: window.innerWidth * 0.5,
+      cy: window.innerHeight * 0.5,
+      innerR: 72,
+      bandMin: 112,
+      bandMax: 215,
+      horizonR: 360
+    };
+
+    const stars = Array.from({ length: 48 }, () => ({
+      theta: Math.random() * TWO_PI,
+      rNorm: 0.15 + Math.random() * 0.85,
+      size: 0.8 + Math.random() * 1.4,
+      twinkle: Math.random() * TWO_PI
+    }));
+
+    const sim = {
+      time: 0,
+      paused: false,
+      mastery: 0,
+      bestMastery: Number(localStorage.getItem(STORAGE_KEY) || 0) || 0,
+      phase: 1,
+      coherence: 1,
+      pressure: 0,
+      absorptionVel: 0,
+      pulseEnergy: 0,
+      pulseCooldown: 0,
+      pulseMaxCooldown: 0.95,
+      spawnTimer: 0,
+      collapseFade: 0,
+      resonance: 1,
+      resonanceStreak: 0,
+      resonanceTimer: 0,
+      purgeCount: 0,
+
+      node: {
+        theta: -Math.PI * 0.5,
+        r: 162,
+        vTheta: 0,
+        vR: 0,
+        phaseOffset: 0
+      },
+
+      cam: { x: 0, y: 0, vx: 0, vy: 0 },
+      shards: [],
+      trails: [],
+      shockwaves: [],
+      coalescence: new Float32Array(ARC_BINS),
+
+      pointer: {
+        active: false,
+        id: null,
+        targetTheta: null,
+        targetR: null,
+        hasTarget: false
+      },
+      tilt: { enabled: false, beta: 0, gamma: 0 },
+      keys: Object.create(null),
+      gamepad: { connected: false, ax: 0, ay: 0, pulse: 0 }
+    };
+
+    function resizeViewport() {
+      view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      view.width = window.innerWidth;
+      view.height = window.innerHeight;
+      canvas.width = Math.floor(view.width * view.dpr);
+      canvas.height = Math.floor(view.height * view.dpr);
+      ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+
+      view.cx = view.width * 0.5;
+      view.cy = view.height * 0.5;
+      const minDim = Math.min(view.width, view.height);
+      const maxDim = Math.hypot(view.width, view.height) * 0.55;
+
+      view.innerR = Math.max(46, minDim * 0.14);
+      view.bandMin = view.innerR + Math.max(24, minDim * 0.06);
+      view.bandMax = Math.min(minDim * 0.44, view.innerR + Math.max(92, minDim * 0.27));
+      view.horizonR = Math.max(view.bandMax + 110, maxDim);
+
+      sim.node.r = Math.min(view.bandMax, Math.max(view.bandMin, sim.node.r));
+    }
+
+    function resetDrift() {
+      sim.time = 0;
+      sim.mastery = 0;
+      sim.phase = 1;
+      sim.coherence = 1;
+      sim.pressure = 0;
+      sim.absorptionVel = 0;
+      sim.pulseEnergy = 0;
+      sim.pulseCooldown = 0;
+      sim.spawnTimer = 0;
+      sim.collapseFade = 0;
+      sim.resonance = 1;
+      sim.resonanceStreak = 0;
+      sim.resonanceTimer = 0;
+      sim.purgeCount = 0;
+      sim.node.theta = -Math.PI * 0.5;
+      sim.node.r = (view.bandMin + view.bandMax) * 0.5;
+      sim.node.vTheta = 0;
+      sim.node.vR = 0;
+      sim.shards.length = 0;
+      sim.trails.length = 0;
+      sim.shockwaves.length = 0;
+      sim.coalescence.fill(0);
+      sim.cam.x = 0;
+      sim.cam.y = 0;
+      sim.cam.vx = 0;
+      sim.cam.vy = 0;
+      updateTelemetry();
+    }
+
+    // =========================================================================
+    // SHARD ARCHETYPES, SHOCKWAVES & DISSOLUTION
+    // =========================================================================
+    function spawnShard(forcedAngle = null) {
+      const difficulty = 1 + sim.mastery * 0.52;
+      const theta = forcedAngle !== null ? forcedAngle : Math.random() * TWO_PI;
+      const roll = Math.random();
+
+      // Shard type selection scales with phase
+      let kind = "drift";
+      if (roll < 0.14) kind = "echo";
+      else if (sim.phase >= 2 && roll > 0.80) kind = "anchor";
+
+      const baseSpeed = kind === "anchor" ? 26 : kind === "echo" ? 44 : 36;
+      const spiralMag = kind === "echo" ? 0.85 : kind === "anchor" ? 0.35 : 0.68;
+      const spiral = (Math.random() - 0.5) * spiralMag * Math.min(1.85, difficulty);
+      const radialSpeed = (baseSpeed + Math.random() * 22) * Math.min(2.15, 0.86 + sim.mastery * 0.2);
+
+      sim.shards.push({
+        kind,
+        theta,
+        r: view.horizonR + Math.random() * 24,
+        vR: radialSpeed,
+        vTheta: spiral,
+        span: kind === "anchor" ? 0.24 : kind === "echo" ? 0.16 : 0.15 + Math.random() * 0.12,
+        mass: kind === "anchor" ? 1.55 : kind === "echo" ? 0.85 : 0.75 + Math.random() * 0.55
+      });
+    }
+
+    function emitDissolutionTrail(theta, r, count = 6, tint = "#7dd3fc") {
+      const x = view.cx + Math.cos(theta) * r;
+      const y = view.cy + Math.sin(theta) * r;
+      for (let i = 0; i < count; i++) {
+        const spread = (Math.random() - 0.5) * 1.4;
+        const speed = 20 + Math.random() * 64;
+        sim.trails.push({
+          x,
+          y,
+          vx: Math.cos(theta + spread) * speed,
+          vy: Math.sin(theta + spread) * speed,
+          life: 0.35 + Math.random() * 0.45,
+          maxLife: 0.8,
+          radius: 1.2 + Math.random() * 2.5,
+          color: tint
+        });
+      }
+    }
+
+    function emitShockwave(theta, r, color = "#bae6fd") {
+      sim.shockwaves.push({
+        theta,
+        r,
+        life: 0.45,
+        maxLife: 0.45,
+        color
+      });
+    }
+
+    function registerAbsorption(shard, viaPulse = false) {
+      sim.resonanceStreak++;
+      sim.resonanceTimer = 4.2;
+      sim.resonance = Math.min(4, 1 + Math.floor(sim.resonanceStreak / 3));
+
+      const mult = sim.resonance;
+      if (shard.kind === "echo") {
+        sim.pulseCooldown = Math.max(0, sim.pulseCooldown - 0.42);
+        sim.coherence = Math.min(1, sim.coherence + 0.055);
+        sim.mastery += 0.04 * mult;
+        emitDissolutionTrail(shard.theta, shard.r, 11, "#fcd34d");
+        NoiseEngine.ping(520 + mult * 70, 0.22, 0.09);
+      } else if (shard.kind === "anchor") {
+        sim.coherence = Math.min(1, sim.coherence + (viaPulse ? 0.04 : 0.025));
+        sim.mastery += 0.032 * mult;
+        emitDissolutionTrail(shard.theta, shard.r, 10, "#fb923c");
+        NoiseEngine.ping(260 + mult * 40, 0.18, 0.08);
+      } else {
+        sim.coherence = Math.min(1, sim.coherence + 0.018 * shard.mass);
+        sim.mastery += 0.016 * shard.mass * mult;
+        emitDissolutionTrail(shard.theta, shard.r, 7, "#7dd3fc");
+        NoiseEngine.ping(340 + mult * 55, 0.13, 0.05);
+      }
+      sim.absorptionVel = Math.min(1.6, sim.absorptionVel + 0.28);
+    }
+
+    function triggerHarmonicPulse() {
+      if (sim.paused || sim.pulseCooldown > 0 || sim.coherence <= 0.04) return;
+      sim.pulseEnergy = 1;
+      sim.pulseCooldown = sim.pulseMaxCooldown;
+      NoiseEngine.init();
+      NoiseEngine.ping(220, 0.28, 0.1);
+      emitShockwave(sim.node.theta, sim.node.r, "#bae6fd");
+
+      const pulseArc = 1.05;
+      for (let i = 0; i < ARC_BINS; i++) {
+        const binTheta = (i / ARC_BINS) * TWO_PI;
+        const dist = Math.abs(shortestAngleDelta(sim.node.theta, binTheta));
+        if (dist < pulseArc) {
+          const factor = 1 - dist / pulseArc;
+          const prev = sim.coalescence[i];
+          sim.coalescence[i] = Math.max(0, prev - 0.52 * factor);
+          if (prev >= 0.65 && sim.coalescence[i] < 0.08) {
+            sim.purgeCount++;
+            sim.mastery += 0.04 * sim.resonance;
+          }
+        }
+      }
+
+      for (let i = sim.shards.length - 1; i >= 0; i--) {
+        const s = sim.shards[i];
+        const dist = Math.abs(shortestAngleDelta(sim.node.theta, s.theta));
+        const rDist = Math.abs(s.r - sim.node.r);
+        if (dist < 0.82 && rDist < 130) {
+          registerAbsorption(s, true);
+          sim.shards.splice(i, 1);
+        }
+      }
+    }
+
+    // =========================================================================
+    // INPUT STEERING
+    // =========================================================================
+    function pollGamepadAnalog() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      let ax = 0, ay = 0, pulse = 0, found = false;
+      const deadzone = 0.16;
+      for (let i = 0; i < pads.length; i++) {
+        const gp = pads[i];
+        if (!gp) continue;
+        found = true;
+        const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0;
+        const rx = gp.axes[2] || 0, ry = gp.axes[3] || 0;
+        if (Math.hypot(rx, ry) > deadzone) { ax = rx; ay = ry; }
+        else if (Math.hypot(lx, ly) > deadzone) { ax = lx; ay = ly; }
+        const lt = gp.buttons[6]?.value || 0;
+        const rt = gp.buttons[7]?.value || 0;
+        const face = (gp.buttons[0]?.pressed || gp.buttons[2]?.pressed) ? 1 : 0;
+        pulse = Math.max(pulse, lt, rt, face);
+        break;
+      }
+      sim.gamepad.connected = found;
+      sim.gamepad.ax = ax;
+      sim.gamepad.ay = ay;
+      sim.gamepad.pulse = pulse;
+    }
+
+    function updatePointerTarget(clientX, clientY) {
+      const dx = clientX - view.cx;
+      const dy = clientY - view.cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 8) return;
+      sim.pointer.targetTheta = wrapAngle(Math.atan2(dy, dx));
+      const norm = Math.min(1, Math.max(0, (dist - view.bandMin) / Math.max(1, view.bandMax - view.bandMin)));
+      sim.pointer.targetR = view.bandMin + norm * (view.bandMax - view.bandMin);
+      sim.pointer.hasTarget = true;
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      NoiseEngine.init();
+      if (sim.paused) return;
+      sim.pointer.active = true;
+      sim.pointer.id = e.pointerId;
+      canvas.setPointerCapture(e.pointerId);
+      updatePointerTarget(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!sim.pointer.active || e.pointerId !== sim.pointer.id) return;
+      updatePointerTarget(e.clientX, e.clientY);
+    });
+
+    function releasePointer(e) {
+      if (sim.pointer.id !== e.pointerId) return;
+      sim.pointer.active = false;
+      sim.pointer.id = null;
+      sim.pointer.hasTarget = false;
+    }
+    canvas.addEventListener("pointerup", releasePointer);
+    canvas.addEventListener("pointercancel", releasePointer);
+
+    if (window.DeviceOrientationEvent) {
+      window.addEventListener("deviceorientation", (e) => {
+        if (e.gamma === null || e.beta === null) return;
+        sim.tilt.enabled = true;
+        sim.tilt.gamma = Math.max(-35, Math.min(35, e.gamma));
+        sim.tilt.beta = Math.max(-35, Math.min(35, e.beta - 45));
+      }, { passive: true });
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      NoiseEngine.init();
+      sim.keys[e.code] = true;
+      if (e.code === "KeyP" || e.code === "Escape") togglePause();
+      if (e.code === "KeyR") resetDrift();
+      if (e.code === "Space") triggerHarmonicPulse();
+    });
+
+    window.addEventListener("keyup", (e) => {
+      sim.keys[e.code] = false;
+    });
+
+    // =========================================================================
+    // SIMULATION STEP
+    // =========================================================================
+    function stepSimulation(dt) {
+      sim.time += dt;
+      pollGamepadAnalog();
+
+      if (sim.paused) {
+        NoiseEngine.modulate({
+          proximity: 0, pressure: sim.pressure, absorptionVel: 0,
+          pulseActive: false, paused: true, resonance: sim.resonance
+        });
+        return;
+      }
+
+      if (sim.coherence <= 0.001) {
+        sim.collapseFade = Math.min(1, sim.collapseFade + dt * 1.15);
+        if (sim.collapseFade >= 1) resetDrift();
+        return;
+      }
+
+      sim.pulseCooldown = Math.max(0, sim.pulseCooldown - dt);
+      sim.pulseEnergy = Math.max(0, sim.pulseEnergy - dt * 2.4);
+      sim.absorptionVel = Math.max(0, sim.absorptionVel - dt * 1.6);
+
+      if (sim.resonanceTimer > 0) {
+        sim.resonanceTimer -= dt;
+        if (sim.resonanceTimer <= 0) {
+          sim.resonanceStreak = 0;
+          sim.resonance = 1;
+        }
+      }
+
+      // Update phase based on mastery
+      const newPhase = 1 + Math.floor(sim.mastery / 2.2);
+      if (newPhase > sim.phase) {
+        sim.phase = newPhase;
+        emitShockwave(sim.node.theta, view.innerR + 12, "#fcd34d");
+        NoiseEngine.ping(660, 0.35, 0.09);
+      }
+
+      if (sim.mastery > sim.bestMastery) {
+        sim.bestMastery = sim.mastery;
+        try { localStorage.setItem(STORAGE_KEY, sim.bestMastery.toFixed(2)); } catch (_) {}
+      }
+
+      // Analog steering
+      let angularInput = 0;
+      let radialInput = 0;
+
+      if (sim.keys["ArrowLeft"] || sim.keys["KeyA"]) angularInput -= 1;
+      if (sim.keys["ArrowRight"] || sim.keys["KeyD"]) angularInput += 1;
+      if (sim.keys["ArrowUp"] || sim.keys["KeyW"]) radialInput -= 1;
+      if (sim.keys["ArrowDown"] || sim.keys["KeyS"]) radialInput += 1;
+
+      // Shift acts as inner-band shave magnet
+      const fineShave = sim.keys["ShiftLeft"] || sim.keys["ShiftRight"];
+      if (fineShave) radialInput -= 0.75;
+
+      if (sim.gamepad.connected) {
+        const mag = Math.hypot(sim.gamepad.ax, sim.gamepad.ay);
+        if (mag > 0.18) {
+          const padTheta = wrapAngle(Math.atan2(sim.gamepad.ay, sim.gamepad.ax));
+          const delta = shortestAngleDelta(sim.node.theta, padTheta);
+          angularInput += Math.max(-1.4, Math.min(1.4, delta * 2.2));
+          const targetR = view.bandMin + Math.min(1, mag) * (view.bandMax - view.bandMin);
+          radialInput += (targetR - sim.node.r) / Math.max(1, view.bandMax - view.bandMin);
+        }
+        if (sim.gamepad.pulse > 0.65) triggerHarmonicPulse();
+      }
+
+      if (sim.tilt.enabled && !sim.pointer.active) {
+        angularInput += (sim.tilt.gamma / 35) * 0.9;
+        radialInput += (sim.tilt.beta / 35) * 0.65;
+      }
+
+      if (sim.pointer.active && sim.pointer.hasTarget) {
+        const dTheta = shortestAngleDelta(sim.node.theta, sim.pointer.targetTheta);
+        sim.node.vTheta += dTheta * 28 * dt;
+        sim.node.vR += (sim.pointer.targetR - sim.node.r) * 26 * dt;
+      } else {
+        sim.node.vTheta += angularInput * (fineShave ? 7.5 : 12.2) * dt;
+        sim.node.vR += radialInput * 460 * dt;
+      }
+
+      const damping = Math.exp(-6.8 * dt);
+      sim.node.vTheta *= damping;
+      sim.node.vR *= damping;
+
+      sim.node.theta = wrapAngle(sim.node.theta + sim.node.vTheta * dt);
+      sim.node.r = Math.max(view.bandMin, Math.min(view.bandMax, sim.node.r + sim.node.vR * dt));
+      sim.node.phaseOffset += (2.4 + Math.abs(sim.node.vTheta) * 2.8 + sim.pulseEnergy * 6) * dt;
+
+      // Spawn incoming shards (dual waves in higher phases)
+      sim.spawnTimer -= dt;
+      const spawnInterval = Math.max(0.22, 0.92 - sim.mastery * 0.11);
+      if (sim.spawnTimer <= 0) {
+        const baseA = Math.random() * TWO_PI;
+        spawnShard(baseA);
+        if (sim.phase >= 3 && Math.random() < 0.25) {
+          spawnShard(wrapAngle(baseA + Math.PI));
+        }
+        sim.spawnTimer = spawnInterval;
+      }
+
+      // Update shards & absorption
+      let nearestDist = 0;
+      for (let i = sim.shards.length - 1; i >= 0; i--) {
+        const s = sim.shards[i];
+        s.r -= s.vR * dt;
+        s.theta = wrapAngle(s.theta + s.vTheta * dt);
+
+        const angDelta = Math.abs(shortestAngleDelta(sim.node.theta, s.theta));
+        const rDelta = Math.abs(s.r - sim.node.r);
+        const absorbAng = 0.25 + sim.pulseEnergy * 0.36;
+        const absorbR = 31 + sim.pulseEnergy * 44;
+
+        const prox = Math.max(0, 1 - Math.hypot(angDelta * 2.2, rDelta / 190));
+        if (prox > nearestDist) nearestDist = prox;
+
+        if (angDelta < absorbAng && rDelta < absorbR) {
+          registerAbsorption(s, false);
+          sim.shards.splice(i, 1);
+          continue;
+        }
+
+        if (s.r <= view.innerR + 10) {
+          const bin = Math.floor((s.theta / TWO_PI) * ARC_BINS) % ARC_BINS;
+          for (let k = -2; k <= 2; k++) {
+            const idx = (bin + k + ARC_BINS) % ARC_BINS;
+            const weight = (3 - Math.abs(k)) / 3;
+            sim.coalescence[idx] = Math.min(1, sim.coalescence[idx] + 0.16 * s.mass * weight);
+          }
+          if (s.kind !== "echo") {
+            sim.resonanceStreak = 0;
+            sim.resonance = 1;
+          }
+          emitDissolutionTrail(s.theta, view.innerR + 8, 5, "#fb7185");
+          sim.shards.splice(i, 1);
+        }
+      }
+
+      // Player waveform shaves down coalescing arc sectors
+      const nodeBin = Math.floor((sim.node.theta / TWO_PI) * ARC_BINS) % ARC_BINS;
+      let pressureSum = 0;
+      let highArcs = 0;
+
+      for (let i = 0; i < ARC_BINS; i++) {
+        const dBin = Math.min(Math.abs(i - nodeBin), ARC_BINS - Math.abs(i - nodeBin));
+        if (dBin <= 3 && sim.node.r <= view.bandMin + 26) {
+          const prev = sim.coalescence[i];
+          const shave = (0.38 + sim.pulseEnergy * 0.65) * dt;
+          if (prev > 0.02) {
+            sim.absorptionVel = Math.min(1.6, sim.absorptionVel + shave * 1.4);
+          }
+          sim.coalescence[i] = Math.max(0, prev - shave);
+          if (prev >= 0.65 && sim.coalescence[i] < 0.05) {
+            sim.purgeCount++;
+            sim.mastery += 0.03 * sim.resonance;
+            emitDissolutionTrail((i / ARC_BINS) * TWO_PI, view.innerR + 14, 4, "#fcd34d");
+          }
+        } else {
+          sim.coalescence[i] = Math.max(0, sim.coalescence[i] - 0.014 * dt);
+        }
+
+        pressureSum += sim.coalescence[i];
+        if (sim.coalescence[i] > 0.72) highArcs++;
+      }
+
+      sim.pressure = Math.min(1, (pressureSum / ARC_BINS) * 2.1 + highArcs * 0.03);
+      const erosion = Math.max(0, sim.pressure - 0.34) * 0.16 * dt;
+      sim.coherence = Math.max(0, sim.coherence - erosion);
+      sim.mastery += (0.04 + (1 - sim.pressure) * 0.038) * (1 + (sim.resonance - 1) * 0.25) * dt;
+
+      for (let i = sim.trails.length - 1; i >= 0; i--) {
+        const p = sim.trails[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= 0.94;
+        p.vy *= 0.94;
+        p.life -= dt;
+        if (p.life <= 0) sim.trails.splice(i, 1);
+      }
+
+      for (let i = sim.shockwaves.length - 1; i >= 0; i--) {
+        const sw = sim.shockwaves[i];
+        sw.life -= dt;
+        if (sw.life <= 0) sim.shockwaves.splice(i, 1);
+      }
+
+      const targetCamX = Math.cos(sim.node.theta) * (4 + sim.pressure * 7);
+      const targetCamY = Math.sin(sim.node.theta) * (4 + sim.pressure * 7);
+      sim.cam.vx += (targetCamX - sim.cam.x) * 4 * dt;
+      sim.cam.vy += (targetCamY - sim.cam.y) * 4 * dt;
+      sim.cam.x += sim.cam.vx * dt;
+      sim.cam.y += sim.cam.vy * dt;
+
+      NoiseEngine.modulate({
+        proximity: nearestDist,
+        pressure: sim.pressure,
+        absorptionVel: sim.absorptionVel,
+        pulseActive: sim.pulseEnergy > 0.15,
+        paused: false,
+        resonance: sim.resonance
+      });
+
+      updateTelemetry();
+    }
+
+    function updateTelemetry() {
+      document.getElementById("phaseReadout").textContent = `PHASE ${romanPhase(sim.phase)}`;
+      document.getElementById("masteryReadout").textContent = sim.mastery.toFixed(2);
+      document.getElementById("resonanceReadout").textContent = `RES ×${sim.resonance}`;
+      document.getElementById("coherenceReadout").textContent =
+        `COHERENCE ${Math.round(sim.coherence * 100)}% · BEST ${sim.bestMastery.toFixed(2)}`;
+      document.getElementById("pressureReadout").textContent = `PRESSURE ${sim.pressure.toFixed(2)}`;
+
+      const flux = Math.min(1, 0.25 + sim.absorptionVel * 0.5 + sim.pulseEnergy * 0.35);
+      document.getElementById("fluxFill").style.transform = `scaleX(${flux})`;
+
+      const pulseCharge = 1 - sim.pulseCooldown / sim.pulseMaxCooldown;
+      document.getElementById("pulseFill").style.transform = `scaleX(${Math.max(0, Math.min(1, pulseCharge))})`;
+      document.getElementById("pulseReadout").textContent = sim.pulseCooldown <= 0.01 ? "READY [SPACE]" : "CHARGING";
+    }
+
+    // =========================================================================
+    // RADIAL RENDERING
+    // =========================================================================
+    function renderScene() {
+      const cx = view.cx + sim.cam.x;
+      const cy = view.cy + sim.cam.y;
+
+      ctx.clearRect(0, 0, view.width, view.height);
+
+      // Ambient polar starfield
+      for (const st of stars) {
+        const r = view.innerR + st.rNorm * (view.horizonR - view.innerR);
+        const sx = cx + Math.cos(st.theta + sim.time * 0.015) * r;
+        const sy = cy + Math.sin(st.theta + sim.time * 0.015) * r;
+        const a = 0.14 + 0.16 * Math.sin(sim.time * 1.4 + st.twinkle);
+        ctx.fillStyle = `rgba(186, 224, 255, ${a.toFixed(3)})`;
+        ctx.fillRect(sx, sy, st.size, st.size);
+      }
+
+      // Subtle interference rings
+      ctx.save();
+      for (let k = 0; k < 4; k++) {
+        const radius = view.innerR + ((sim.time * 28 + k * 68) % (view.horizonR - view.innerR));
+        const alpha = Math.max(0, (1 - (radius - view.innerR) / (view.horizonR - view.innerR)) * 0.14);
+        ctx.strokeStyle = `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, TWO_PI);
+        ctx.stroke();
+      }
+
+      // Band boundaries
+      ctx.strokeStyle = "rgba(186, 224, 255, 0.11)";
+      ctx.setLineDash([3, 7]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, view.bandMin, 0, TWO_PI);
+      ctx.arc(cx, cy, view.bandMax, 0, TWO_PI);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Coalescing arc walls around inner containment ring
+      const segStep = TWO_PI / ARC_BINS;
+      for (let i = 0; i < ARC_BINS; i++) {
+        const val = sim.coalescence[i];
+        if (val <= 0.02) continue;
+        const a0 = i * segStep;
+        const a1 = a0 + segStep * 0.92;
+        const thickness = 3 + val * 18;
+        ctx.strokeStyle = val > 0.72
+          ? `rgba(251, 113, 133, ${(0.35 + val * 0.6).toFixed(3)})`
+          : `rgba(245, 158, 11, ${(0.18 + val * 0.55).toFixed(3)})`;
+        ctx.lineWidth = thickness;
+        ctx.beginPath();
+        ctx.arc(cx, cy, view.innerR + thickness * 0.4, a0, a1);
+        ctx.stroke();
+      }
+
+      // Central anchor core
+      const coreGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, view.innerR);
+      coreGrad.addColorStop(0, "rgba(186, 230, 253, 0.35)");
+      coreGrad.addColorStop(0.75, "rgba(14, 116, 144, 0.14)");
+      coreGrad.addColorStop(1, "rgba(4, 7, 13, 0.95)");
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, view.innerR, 0, TWO_PI);
+      ctx.fill();
+
+      ctx.strokeStyle = sim.pressure > 0.65 ? "rgba(251, 113, 133, 0.65)" : "rgba(125, 211, 252, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, view.innerR, 0, TWO_PI);
+      ctx.stroke();
+
+      // Incoming shards by archetype
+      for (const s of sim.shards) {
+        const x0 = cx + Math.cos(s.theta - s.span * 0.5) * s.r;
+        const y0 = cy + Math.sin(s.theta - s.span * 0.5) * s.r;
+        const x1 = cx + Math.cos(s.theta + s.span * 0.5) * s.r;
+        const y1 = cy + Math.sin(s.theta + s.span * 0.5) * s.r;
+
+        if (s.kind === "echo") {
+          ctx.strokeStyle = "rgba(252, 211, 77, 0.9)";
+          ctx.lineWidth = 3.2;
+        } else if (s.kind === "anchor") {
+          ctx.strokeStyle = "rgba(251, 146, 60, 0.92)";
+          ctx.lineWidth = 5.0;
+        } else {
+          ctx.strokeStyle = "rgba(251, 113, 133, 0.80)";
+          ctx.lineWidth = 3.5;
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
+
+      // Dissolution trails
+      for (const p of sim.trails) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x + sim.cam.x, p.y + sim.cam.y, p.radius, 0, TWO_PI);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Shockwaves
+      for (const sw of sim.shockwaves) {
+        const t = 1 - sw.life / sw.maxLife;
+        ctx.strokeStyle = sw.color;
+        ctx.globalAlpha = (1 - t) * 0.55;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, sw.r + t * 110, 0, TWO_PI);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // Harmonic pulse ring
+      if (sim.pulseEnergy > 0.02) {
+        const pr = sim.node.r + (1 - sim.pulseEnergy) * 95;
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(sim.pulseEnergy * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, pr, sim.node.theta - 0.9, sim.node.theta + 0.9);
+        ctx.stroke();
+      }
+
+      // Player eroding phase-shifted waveform ribbon (widens with resonance)
+      const nx = cx + Math.cos(sim.node.theta) * sim.node.r;
+      const ny = cy + Math.sin(sim.node.theta) * sim.node.r;
+      const ribbonCount = 28;
+      const ribbonSpan = (0.58 + (sim.resonance - 1) * 0.09) * (0.35 + sim.coherence * 0.65);
+
+      ctx.save();
+      ctx.shadowColor = sim.resonance >= 3 ? "rgba(252, 211, 77, 0.85)" : "rgba(125, 211, 252, 0.85)";
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = sim.resonance >= 3
+        ? `rgba(253, 230, 138, ${(0.4 + sim.coherence * 0.6).toFixed(3)})`
+        : `rgba(186, 230, 253, ${(0.35 + sim.coherence * 0.65).toFixed(3)})`;
+      ctx.lineWidth = 2.5 + sim.coherence * 2;
+      ctx.beginPath();
+      for (let i = 0; i <= ribbonCount; i++) {
+        const t = i / ribbonCount - 0.5;
+        const ang = sim.node.theta + t * ribbonSpan;
+        const wave = Math.sin(t * Math.PI * 4 + sim.node.phaseOffset) * (7 + sim.pulseEnergy * 9);
+        const rad = sim.node.r + wave;
+        const px = cx + Math.cos(ang) * rad;
+        const py = cy + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = "#f0f9ff";
+      ctx.beginPath();
+      ctx.arc(nx, ny, 4.5 + sim.coherence * 3.5, 0, TWO_PI);
+      ctx.fill();
+      ctx.restore();
+
+      if (sim.collapseFade > 0) {
+        ctx.fillStyle = `rgba(4, 7, 13, ${(sim.collapseFade * 0.8).toFixed(3)})`;
+        ctx.fillRect(0, 0, view.width, view.height);
+      }
+
+      ctx.restore();
+    }
+
+    const btnAudio = document.getElementById("btnAudio");
+    const btnPause = document.getElementById("btnPause");
+    const btnReset = document.getElementById("btnReset");
+    const stateTag = document.getElementById("stateTag");
+
+    function togglePause() {
+      sim.paused = !sim.paused;
+      btnPause.setAttribute("aria-pressed", String(sim.paused));
+      stateTag.classList.toggle("is-visible", sim.paused);
+    }
+
+    btnAudio.addEventListener("click", () => {
+      const next = NoiseEngine.setEnabled(!NoiseEngine.isEnabled());
+      btnAudio.setAttribute("aria-pressed", String(!next));
+    });
+
+    btnPause.addEventListener("click", togglePause);
+    btnReset.addEventListener("click", () => {
+      NoiseEngine.init();
+      resetDrift();
+    });
+
+    window.addEventListener("resize", resizeViewport);
+
+    let lastFrame = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
+      lastFrame = now;
+      stepSimulation(dt);
+      renderScene();
+      requestAnimationFrame(loop);
+    }
+
+    resizeViewport();
+    resetDrift();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

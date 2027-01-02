@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>NullFork — Circular Branch &amp; Merge</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --nf-bg: #050811;
+      --nf-ink: rgba(232, 241, 250, 0.95);
+      --nf-muted: rgba(148, 174, 198, 0.68);
+      --nf-glass: rgba(10, 17, 30, 0.66);
+      --nf-stroke: rgba(186, 224, 255, 0.2);
+      --nf-cyan: #38bdf8;
+      --nf-gold: #fbbf24;
+      --nf-amber: #fb923c;
+      --nf-violet: #c4b5fd;
+      --nf-emerald: #6ee7b7;
+      --nf-rose: #fb7185;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: radial-gradient(circle at 50% 50%, #14223b 0%, #08101d 55%, var(--nf-bg) 100%);
+      color: var(--nf-ink);
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #forkCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .glass {
+      background: var(--nf-glass);
+      border: 1px solid var(--nf-stroke);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .nf-btn {
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 9999px;
+      border: 1px solid var(--nf-stroke);
+      background: var(--nf-glass);
+      color: var(--nf-ink);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    .nf-btn:hover {
+      border-color: rgba(196, 181, 253, 0.55);
+      background: rgba(24, 34, 58, 0.85);
+    }
+
+    .nf-btn:active {
+      transform: scale(0.95);
+    }
+
+    .nf-btn[aria-pressed="true"] {
+      border-color: rgba(251, 113, 133, 0.65);
+      color: #fda4af;
+    }
+
+    .keycap {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid rgba(186, 224, 255, 0.25);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2eef8;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="forkCanvas" aria-label="NullFork circular branch and merge canvas"></canvas>
+
+  <!-- Top Telemetry & Global Controls -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-col gap-2 pointer-events-none" style="padding-top: var(--safe-top);">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="glass rounded-2xl px-3.5 py-2 flex flex-wrap items-center gap-3 pointer-events-auto">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold tracking-[0.16em] uppercase text-sky-100">NullFork</span>
+            <span id="modePill" class="text-[9px] font-semibold tracking-[0.14em] uppercase px-2 py-0.5 rounded-full border border-sky-400/40 text-sky-300 bg-sky-500/10">DRIFT</span>
+            <span id="forkPill" class="text-[9px] font-semibold tracking-[0.14em] uppercase px-2 py-0.5 rounded-full border border-slate-500/40 text-slate-300 bg-slate-800/60">DETACHED: NO</span>
+            <span id="padPill" class="text-[9px] font-semibold tracking-[0.14em] uppercase px-2 py-0.5 rounded-full border border-slate-500/35 text-slate-400 bg-slate-900/60">PAD: OFF</span>
+          </div>
+          <div class="flex items-baseline gap-3 mt-0.5 tabular-nums">
+            <span id="scoreVal" class="text-xl font-light tracking-wider text-sky-300">0.00</span>
+            <span id="resVal" class="text-[11px] font-semibold tracking-[0.14em] text-amber-300">RES ×1</span>
+            <span id="clockVal" class="text-[10px] tracking-[0.14em] text-slate-400">02:00</span>
+          </div>
+        </div>
+
+        <div class="hidden sm:flex flex-col gap-1 min-w-[175px] text-[9px] uppercase tracking-[0.14em] tabular-nums">
+          <div class="flex justify-between text-slate-300">
+            <span>Coherence</span>
+            <span id="cohVal" class="text-emerald-300">100%</span>
+          </div>
+          <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+            <div id="cohBar" class="h-full w-full bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-300 transition-all duration-100"></div>
+          </div>
+          <div class="flex justify-between text-slate-400">
+            <span id="divVal">DIV 0</span>
+            <span id="confVal" class="text-rose-300">CONF 0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+        <button id="btnFork" class="nf-btn" style="border-color: rgba(196,181,253,0.45); color:#ddd6fe;" type="button">Fork [F]</button>
+        <button id="btnMerge" class="nf-btn" style="border-color: rgba(110,231,183,0.45); color:#a7f3d0;" type="button">Merge [Enter]</button>
+        <button id="btnDiscard" class="nf-btn" style="border-color: rgba(251,113,133,0.45); color:#fecdd3;" type="button">Discard [Bksp]</button>
+        <button id="btnMode" class="nf-btn" type="button">Mode: Drift</button>
+        <button id="btnAudio" class="nf-btn" type="button" aria-pressed="false">Audio</button>
+        <button id="btnPause" class="nf-btn" type="button" aria-pressed="false">Pause [P]</button>
+        <button id="btnReset" class="nf-btn" type="button">Reset [R]</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Callout -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none glass rounded-full px-4 py-1 text-[10px] font-semibold tracking-[0.2em] uppercase text-amber-300 opacity-0 transition-opacity duration-200">
+    FORK SNAPSHOT
+  </div>
+
+  <!-- Player Role Cards (Bottom Corners on Desktop, Compact Strip on Mobile) -->
+  <div class="fixed bottom-3 left-3 z-20 glass rounded-2xl px-3 py-2 max-w-[270px] pointer-events-none hidden md:block" style="padding-bottom: var(--safe-bottom);">
+    <div class="flex items-center justify-between gap-2 text-[10px] font-bold tracking-[0.15em] uppercase text-violet-300 mb-1">
+      <span>P1 · Architect (Forker)</span>
+      <span id="p1HoldBadge" class="text-[9px] text-amber-300">HEAD: CYN</span>
+    </div>
+    <div class="text-[9px] text-slate-300 leading-relaxed space-y-0.5">
+      <div><span class="keycap">←</span><span class="keycap">→</span> Aim · <span class="keycap">↓</span> Drop · <span class="keycap">Q</span><span class="keycap">E</span> Nudge</div>
+      <div><span class="keycap">F</span> Fork COW · <span class="keycap">Enter</span> Merge · <span class="keycap">Bksp</span> Discard</div>
+    </div>
+  </div>
+
+  <div class="fixed bottom-3 right-3 z-20 glass rounded-2xl px-3 py-2 max-w-[280px] text-right pointer-events-none hidden md:block" style="padding-bottom: var(--safe-bottom);">
+    <div class="flex items-center justify-between gap-2 text-[10px] font-bold tracking-[0.15em] uppercase text-sky-300 mb-1">
+      <span id="pulseBadge" class="text-[9px] text-emerald-300">CHORD: READY</span>
+      <span>P2 · Aegis (Resolver)</span>
+    </div>
+    <div class="text-[9px] text-slate-300 leading-relaxed space-y-0.5">
+      <div><span class="keycap">A</span><span class="keycap">D</span> Orbit Shield · <span class="keycap">C</span> Hold/Swap Pol</div>
+      <div><span class="keycap">Space</span> / <span class="keycap">RT</span> Chord Pulse [-1,0,+1]</div>
+    </div>
+  </div>
+
+  <!-- Pause / Match Summary Overlay -->
+  <div id="overlay" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-950/75 backdrop-blur-md p-4">
+    <div class="glass rounded-3xl max-w-md w-full p-6 text-center space-y-4">
+      <div id="overlayTag" class="text-[10px] font-bold tracking-[0.22em] uppercase text-violet-300">MATCH SUMMARY</div>
+      <h2 id="overlayTitle" class="text-2xl font-light tracking-[0.14em] uppercase text-white">MAINLINE STABILIZED</h2>
+      <p id="overlaySub" class="text-xs text-slate-300 leading-relaxed"></p>
+
+      <div class="grid grid-cols-2 gap-2.5 text-left tabular-nums">
+        <div class="rounded-xl bg-white/5 border border-white/10 p-3">
+          <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">Merge Score</div>
+          <div id="sumScore" class="text-lg font-semibold text-sky-300">0.00</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-3">
+          <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">Clean Merges</div>
+          <div id="sumMerges" class="text-lg font-semibold text-emerald-300">0</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-3">
+          <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">Conflicts Resolved</div>
+          <div id="sumResolved" class="text-lg font-semibold text-amber-300">0</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-3">
+          <div class="text-[9px] uppercase tracking-[0.14em] text-slate-400">Rings / Cascades</div>
+          <div id="sumRings" class="text-lg font-semibold text-violet-300">0 / 0</div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-center gap-2.5 pt-1">
+        <button id="btnResume" class="nf-btn px-5 h-9" type="button">Resume</button>
+        <button id="btnRematch" class="nf-btn px-5 h-9" style="border-color: rgba(110,231,183,0.55); color:#a7f3d0;" type="button">Rematch</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    // =========================================================================
+    // CONSTANTS & POLARITY PALETTE
+    // =========================================================================
+    const TWO_PI = Math.PI * 2;
+    const SECTORS = 16;
+    const TIERS = 4;
+    const POLARITIES = 3; // 0 = Cyan, 1 = Gold, 2 = Amber
+    const MODES = ["drift", "zen", "overload"];
+    const MATCH_SECONDS = 120;
+
+    const POL_META = [
+      { name: "CYN", fill: "rgba(56, 189, 248, 0.78)", stroke: "#bae6fd", glow: "#38bdf8" },
+      { name: "GLD", fill: "rgba(251, 191, 36, 0.80)", stroke: "#fde68a", glow: "#fbbf24" },
+      { name: "AMB", fill: "rgba(251, 146, 60, 0.80)", stroke: "#fdba74", glow: "#fb923c" }
+    ];
+
+    const TETROMINO_ARCS = [
+      { name: "I", offsets: [[0, 0], [1, 0], [2, 0]] },
+      { name: "L", offsets: [[0, 0], [1, 0], [0, 1]] },
+      { name: "T", offsets: [[-1, 0], [0, 0], [1, 0], [0, 1]] },
+      { name: "Z", offsets: [[0, 0], [1, 0], [1, 1]] },
+      { name: "O", offsets: [[0, 0], [1, 0], [0, 1], [1, 1]] }
+    ];
+
+    const wrapSector = (s) => ((s % SECTORS) + SECTORS) % SECTORS;
+    const wrapAngle = (a) => ((a % TWO_PI) + TWO_PI) % TWO_PI;
+    const shortestDelta = (from, to) => {
+      let d = wrapAngle(to) - wrapAngle(from);
+      if (d > Math.PI) d -= TWO_PI;
+      if (d < -Math.PI) d += TWO_PI;
+      return d;
+    };
+    const sectorCenterAngle = (s) => ((s + 0.5) / SECTORS) * TWO_PI;
+
+    // =========================================================================
+    // AUDIO ENGINE (CONTINUOUS BED + CHORD HARMONICS)
+    // =========================================================================
+    const AudioBed = (() => {
+      let ctx = null, master = null, bedFilter = null, enabled = true, started = false;
+
+      function init() {
+        if (started) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        try {
+          ctx = new AudioCtx();
+          const len = ctx.sampleRate * 3;
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+          const ch = buf.getChannelData(0);
+          let b0 = 0, b1 = 0, b2 = 0;
+          for (let i = 0; i < len; i++) {
+            const w = Math.random() * 2 - 1;
+            b0 = 0.997 * b0 + w * 0.03;
+            b1 = 0.985 * b1 + w * 0.04;
+            b2 = 0.950 * b2 + w * 0.05;
+            ch[i] = (b0 + b1 + b2 + w * 0.02) * 0.12;
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.loop = true;
+
+          bedFilter = ctx.createBiquadFilter();
+          bedFilter.type = "lowpass";
+          bedFilter.frequency.value = 240;
+
+          master = ctx.createGain();
+          master.gain.value = enabled ? 0.24 : 0;
+
+          src.connect(bedFilter);
+          bedFilter.connect(master);
+          master.connect(ctx.destination);
+          src.start();
+          started = true;
+        } catch (_) {}
+      }
+
+      function resume() {
+        if (!started && enabled) init();
+        if (ctx && enabled && ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+      }
+
+      function setEnabled(v) {
+        enabled = Boolean(v);
+        if (enabled) resume();
+        if (master && ctx) master.gain.setTargetAtTime(enabled ? 0.24 : 0, ctx.currentTime, 0.08);
+        return enabled;
+      }
+
+      function tone(freq, dur = 0.16, gain = 0.05, type = "sine") {
+        if (!started || !ctx || !enabled || ctx.state !== "running") return;
+        try {
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          g.gain.setValueAtTime(gain, now);
+          g.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+          osc.connect(g);
+          g.connect(master);
+          osc.start(now);
+          osc.stop(now + dur + 0.02);
+        } catch (_) {}
+      }
+
+      function chord(baseFreq, resonance = 1) {
+        const m = 1 + (resonance - 1) * 0.12;
+        tone(baseFreq * m, 0.34, 0.055, "sine");
+        tone(baseFreq * 1.25 * m, 0.4, 0.04, "triangle");
+        tone(baseFreq * 1.5 * m, 0.46, 0.032, "sine");
+      }
+
+      function modulate(forkActive, conflicts, paused) {
+        if (!started || !ctx || !enabled || ctx.state !== "running") return;
+        const targetFreq = paused ? 110 : 210 + (forkActive ? 160 : 0) + Math.min(340, conflicts * 55);
+        bedFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.1);
+      }
+
+      return { resume, setEnabled, tone, chord, modulate, isEnabled: () => enabled };
+    })();
+
+    // =========================================================================
+    // GAMEPAD POLLING WITH SAFE DEADZONES
+    // =========================================================================
+    const Pad = (() => {
+      const prev = [];
+      const state = {
+        connected: false,
+        lx: 0, ly: 0,
+        rt: 0,
+        forkEdge: false,
+        mergeEdge: false,
+        discardEdge: false,
+        pulseEdge: false,
+        holdEdge: false,
+        pauseEdge: false,
+        resetEdge: false
+      };
+
+      function deadzone(v) {
+        return Math.abs(v) < 0.18 ? 0 : v;
+      }
+
+      function poll() {
+        state.forkEdge = state.mergeEdge = state.discardEdge = state.pulseEdge = state.holdEdge = state.pauseEdge = state.resetEdge = false;
+        let gp = null;
+        try {
+          const list = navigator.getGamepads ? navigator.getGamepads() : [];
+          if (list) {
+            for (let i = 0; i < list.length; i++) {
+              if (list[i] && list[i].connected) { gp = list[i]; break; }
+            }
+          }
+        } catch (_) {}
+
+        if (!gp) {
+          state.connected = false;
+          state.lx = state.ly = state.rt = 0;
+          return state;
+        }
+
+        state.connected = true;
+        const axes = gp.axes || [];
+        const btns = gp.buttons || [];
+        state.lx = deadzone(axes[0] || 0);
+        state.ly = deadzone(axes[1] || 0);
+        state.rt = btns[7] ? btns[7].value : 0;
+
+        const pressed = (i) => Boolean(btns[i] && btns[i].pressed);
+        const edge = (i) => pressed(i) && !prev[i];
+
+        state.pulseEdge = edge(0) || (state.rt > 0.75 && !prev[99]);
+        state.forkEdge = edge(2);
+        state.holdEdge = edge(3);
+        state.mergeEdge = edge(5);
+        state.discardEdge = edge(4);
+        state.pauseEdge = edge(9);
+        state.resetEdge = edge(8);
+
+        prev[99] = state.rt > 0.75;
+        for (let i = 0; i < btns.length; i++) prev[i] = pressed(i);
+        return state;
+      }
+
+      return { poll, state };
+    })();
+
+    // =========================================================================
+    // COPY-ON-WRITE SNAPSHOT HELPERS
+    // =========================================================================
+    function createEmptyGrid() {
+      return Array.from({ length: SECTORS }, () => Array(TIERS).fill(null));
+    }
+
+    function cloneGrid(grid) {
+      return grid.map((col) => col.map((cell) => (cell ? { polarity: cell.polarity, flash: cell.flash || 0 } : null)));
+    }
+
+    function compactGrid(grid) {
+      for (let s = 0; s < SECTORS; s++) {
+        const kept = grid[s].filter(Boolean);
+        for (let t = 0; t < TIERS; t++) grid[s][t] = kept[t] || null;
+      }
+    }
+
+    function lowestOpenTier(grid, s) {
+      for (let t = 0; t < TIERS; t++) if (!grid[s][t]) return t;
+      return -1;
+    }
+
+    // =========================================================================
+    // GAME STATE
+    // =========================================================================
+    const canvas = document.getElementById("forkCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const view = {
+      w: window.innerWidth,
+      h: window.innerHeight,
+      dpr: Math.min(window.devicePixelRatio || 1, 2),
+      cx: window.innerWidth * 0.5,
+      cy: window.innerHeight * 0.5,
+      innerR: 54,
+      tierDepth: 22,
+      mainOuterR: 142,
+      forkOffsetR: 34,
+      shieldR: 212
+    };
+
+    const sim = {
+      time: 0,
+      remaining: MATCH_SECONDS,
+      modeIndex: 0,
+      paused: false,
+      gameOver: false,
+      outcomeTitle: "",
+      outcomeSub: "",
+
+      score: 0,
+      resonance: 1,
+      resonanceStreak: 0,
+      resonanceTimer: 0,
+      coherence: 1,
+      merges: 0,
+      conflictsResolved: 0,
+      ringsCleared: 0,
+      cascades: 0,
+
+      // Mainline & Copy-on-Write Fork Branch
+      mainGrid: createEmptyGrid(),
+      forkGrid: null,          // null when unforked; COW snapshot when active
+      forkOriginSector: 0,
+      forkDriftOffset: 0,
+      conflictCells: [],       // [{ s, t, kind: 'collision' | 'overflow' }]
+
+      // Detached-HEAD Ephemeral Polarity Hold
+      detachedPolarity: 0,
+
+      // Active Tetromino-like Polar Piece (locks into Fork if forked, else Mainline)
+      active: null,
+      dropTimer: 0,
+      spawnTimer: 0,
+
+      // P2 Aegis Shield & Chord Pulse
+      shieldAngle: -Math.PI * 0.5,
+      shieldVel: 0,
+      pulseCooldown: 0,
+      pulseMaxCooldown: 2.2,
+      chordArcs: [],           // [{ theta, span, life, maxLife }]
+
+      // FX
+      particles: [],
+      ringFlashes: [],
+      texts: [],
+      shake: 0,
+      toastTimer: 0,
+
+      keys: Object.create(null),
+      moveCd: 0
+    };
+
+    const currentMode = () => MODES[sim.modeIndex] || "drift";
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("opacity-100");
+      sim.toastTimer = 1.35;
+    }
+
+    function spawnText(theta, r, text, color = "#fcd34d") {
+      sim.texts.push({
+        x: view.cx + Math.cos(theta) * r,
+        y: view.cy + Math.sin(theta) * r,
+        vy: -26,
+        text,
+        color,
+        life: 1.0,
+        maxLife: 1.0
+      });
+    }
+
+    function spawnParticles(theta, r, color, count = 8, speed = 85) {
+      const x = view.cx + Math.cos(theta) * r;
+      const y = view.cy + Math.sin(theta) * r;
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * TWO_PI;
+        const spd = 20 + Math.random() * speed;
+        sim.particles.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          r: 1.5 + Math.random() * 2.2,
+          color,
+          life: 0.4 + Math.random() * 0.35,
+          maxLife: 0.75
+        });
+      }
+    }
+
+    function resizeViewport() {
+      view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      view.w = Math.max(1, window.innerWidth);
+      view.h = Math.max(1, window.innerHeight);
+      canvas.width = Math.floor(view.w * view.dpr);
+      canvas.height = Math.floor(view.h * view.dpr);
+      ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+
+      view.cx = view.w * 0.5;
+      view.cy = view.h * 0.53;
+      const minDim = Math.min(view.w, view.h);
+      view.innerR = Math.max(34, minDim * 0.088);
+      view.tierDepth = Math.max(14, Math.min(24, minDim * 0.032));
+      view.mainOuterR = view.innerR + view.tierDepth * TIERS;
+      view.forkOffsetR = Math.max(24, minDim * 0.056);
+      view.shieldR = view.mainOuterR + view.forkOffsetR + 26;
+    }
+
+    function spawnPiece() {
+      const arc = TETROMINO_ARCS[Math.floor(Math.random() * TETROMINO_ARCS.length)];
+      const pol = Math.floor(Math.random() * POLARITIES);
+      sim.active = {
+        name: arc.name,
+        offsets: arc.offsets.map(([ds, dt]) => [ds, dt]),
+        sector: Math.floor(Math.random() * SECTORS),
+        polarity: pol
+      };
+    }
+
+    function recomputeConflicts() {
+      sim.conflictCells = [];
+      if (!sim.forkGrid) return;
+      for (let s = 0; s < SECTORS; s++) {
+        for (let t = 0; t < TIERS; t++) {
+          const m = sim.mainGrid[s][t];
+          const f = sim.forkGrid[s][t];
+          if (m && f && m.polarity !== f.polarity) {
+            sim.conflictCells.push({ s, t, kind: "collision" });
+          }
+        }
+      }
+    }
+
+    function evaluateRingClears(grid, isMainline, depth = 0) {
+      let cleared = false;
+      for (let t = 0; t < TIERS; t++) {
+        let full = true;
+        for (let s = 0; s < SECTORS; s++) {
+          if (!grid[s][t]) { full = false; break; }
+        }
+        if (full) {
+          cleared = true;
+          const r = view.innerR + (t + 0.5) * view.tierDepth;
+          sim.ringFlashes.push({ r, depth: view.tierDepth, life: 0.55, maxLife: 0.55, isMainline });
+          for (let s = 0; s < SECTORS; s++) {
+            const pol = grid[s][t].polarity;
+            spawnParticles(sectorCenterAngle(s), r, POL_META[pol].stroke, 4, 85);
+            grid[s][t] = null;
+          }
+          compactGrid(grid);
+          if (isMainline) {
+            sim.ringsCleared++;
+            if (depth > 0) sim.cascades++;
+            sim.resonanceStreak += 2;
+            sim.resonanceTimer = 5.0;
+            sim.resonance = Math.min(5, 1 + Math.floor(sim.resonanceStreak / 3));
+            const pts = 0.85 * sim.resonance * (1 + depth * 0.35);
+            sim.score += pts;
+            sim.coherence = Math.min(1, sim.coherence + 0.09);
+            AudioBed.chord(260, sim.resonance);
+            spawnText(-Math.PI * 0.5, r, `RING CLEAR +${pts.toFixed(1)}`, "#fcd34d");
+            showToast(`RING CLEAR · RES ×${sim.resonance}`);
+          }
+        }
+      }
+      if (cleared && depth < 2) evaluateRingClears(grid, isMainline, depth + 1);
+    }
+
+    // =========================================================================
+    // FORK / BRANCH / MERGE OPERATIONS (P1 ARCHITECT)
+    // =========================================================================
+    function forkBranch() {
+      if (sim.paused || sim.gameOver) return;
+      AudioBed.resume();
+      if (sim.forkGrid) {
+        showToast("FORK ALREADY ACTIVE");
+        return;
+      }
+      // Copy-on-Write snapshot of Mainline
+      sim.forkGrid = cloneGrid(sim.mainGrid);
+      sim.forkOriginSector = sim.active ? sim.active.sector : 0;
+      sim.forkDriftOffset = 0;
+      recomputeConflicts();
+      AudioBed.tone(520, 0.16, 0.05, "triangle");
+      spawnText(sectorCenterAngle(sim.forkOriginSector), view.mainOuterR + view.forkOffsetR, "COW FORK", "#c4b5fd");
+      showToast("SPECULATIVE FORK CREATED");
+    }
+
+    function nudgeBranch(dir) {
+      if (sim.paused || sim.gameOver) return;
+      if (!sim.forkGrid) {
+        if (sim.active) sim.active.sector = wrapSector(sim.active.sector + dir);
+        return;
+      }
+      const next = Array.from({ length: SECTORS }, (_, s) => sim.forkGrid[wrapSector(s - dir)]);
+      sim.forkGrid = next;
+      sim.forkDriftOffset += dir;
+      recomputeConflicts();
+      AudioBed.tone(410 + dir * 45, 0.1, 0.04, "sine");
+      showToast(dir > 0 ? "BRANCH ROTATED +1" : "BRANCH ROTATED -1");
+    }
+
+    function mergeFork() {
+      if (sim.paused || sim.gameOver) return;
+      AudioBed.resume();
+      if (!sim.forkGrid) {
+        showToast("NO FORK TO MERGE");
+        return;
+      }
+
+      let conflicts = 0;
+      let mergedCells = 0;
+      for (let s = 0; s < SECTORS; s++) {
+        for (let t = 0; t < TIERS; t++) {
+          const f = sim.forkGrid[s][t];
+          if (!f) continue;
+          const m = sim.mainGrid[s][t];
+          if (!m) {
+            sim.mainGrid[s][t] = { polarity: f.polarity, flash: 1 };
+            mergedCells++;
+          } else if (m.polarity === f.polarity) {
+            // Fast-forward identical polarity
+            m.flash = 1;
+            mergedCells++;
+          } else {
+            // Deterministic conflict resolution: Detached-HEAD polarity wins tie-break, erodes coherence slightly
+            conflicts++;
+            sim.mainGrid[s][t] = { polarity: sim.detachedPolarity, flash: 1 };
+            spawnParticles(sectorCenterAngle(s), view.innerR + (t + 0.5) * view.tierDepth, "#fb7185", 6, 70);
+          }
+        }
+      }
+
+      compactGrid(sim.mainGrid);
+      sim.forkGrid = null;
+      sim.conflictCells = [];
+      sim.merges++;
+
+      if (conflicts === 0) {
+        sim.resonanceStreak += 2;
+        sim.resonanceTimer = 5.0;
+        sim.resonance = Math.min(5, 1 + Math.floor(sim.resonanceStreak / 3));
+        const bonus = (0.6 + mergedCells * 0.05) * sim.resonance;
+        sim.score += bonus;
+        sim.coherence = Math.min(1, sim.coherence + 0.06);
+        AudioBed.chord(330, sim.resonance);
+        spawnText(-Math.PI * 0.5, view.mainOuterR + 10, `FAST-FORWARD +${bonus.toFixed(1)}`, "#6ee7b7");
+        showToast("CLEAN MERGE · FAST-FORWARD");
+      } else {
+        const penalty = currentMode() === "zen" ? 0.02 : Math.min(0.24, conflicts * 0.025);
+        sim.coherence = Math.max(0, sim.coherence - penalty);
+        sim.shake = Math.max(sim.shake, 7);
+        AudioBed.tone(160, 0.24, 0.07, "sawtooth");
+        spawnText(-Math.PI * 0.5, view.mainOuterR + 10, `MERGED (${conflicts} CONFLICTS)`, "#fb7185");
+        showToast(`MERGED WITH ${conflicts} CONFLICTS`);
+      }
+
+      evaluateRingClears(sim.mainGrid, true, 0);
+      checkCoherenceCollapse();
+    }
+
+    function discardFork() {
+      if (sim.paused || sim.gameOver) return;
+      AudioBed.resume();
+      if (!sim.forkGrid) {
+        showToast("NO FORK TO DISCARD");
+        return;
+      }
+      sim.forkGrid = null;
+      sim.conflictCells = [];
+      AudioBed.tone(220, 0.14, 0.04, "triangle");
+      showToast("FORK DISCARDED (HEAD RESTORED)");
+    }
+
+    function lockActivePiece() {
+      const p = sim.active;
+      if (!p) return;
+      const targetGrid = sim.forkGrid || sim.mainGrid;
+      let overflow = 0;
+
+      for (const [ds, dt] of p.offsets) {
+        const s = wrapSector(p.sector + ds);
+        const openT = lowestOpenTier(targetGrid, s);
+        const t = openT === -1 ? TIERS - 1 : Math.min(TIERS - 1, openT + dt);
+        if (openT === -1) {
+          overflow++;
+          targetGrid[s][TIERS - 1] = { polarity: p.polarity, flash: 1 };
+        } else {
+          targetGrid[s][t] = { polarity: p.polarity, flash: 1 };
+        }
+        spawnParticles(sectorCenterAngle(s), view.innerR + (t + 0.5) * view.tierDepth, POL_META[p.polarity].stroke, 4, 55);
+      }
+
+      compactGrid(targetGrid);
+      if (sim.forkGrid) {
+        recomputeConflicts();
+        evaluateRingClears(sim.forkGrid, false, 0);
+      } else {
+        evaluateRingClears(sim.mainGrid, true, 0);
+      }
+
+      if (overflow > 0 && currentMode() !== "zen") {
+        sim.coherence = Math.max(0, sim.coherence - overflow * 0.04);
+        checkCoherenceCollapse();
+      }
+
+      sim.score += 0.15 * sim.resonance;
+      AudioBed.tone(300, 0.1, 0.04, "triangle");
+      spawnPiece();
+    }
+
+    // =========================================================================
+    // AEGIS / RESOLVER ACTIONS (P2)
+    // =========================================================================
+    function swapDetachedPolarity() {
+      if (sim.paused || sim.gameOver) return;
+      AudioBed.resume();
+      sim.detachedPolarity = (sim.detachedPolarity + 1) % POLARITIES;
+      AudioBed.tone(540 + sim.detachedPolarity * 90, 0.11, 0.045, "sine");
+      showToast(`DETACHED HEAD → ${POL_META[sim.detachedPolarity].name}`);
+    }
+
+    function fireChordPulse() {
+      if (sim.paused || sim.gameOver || sim.pulseCooldown > 0) return;
+      AudioBed.resume();
+      sim.pulseCooldown = sim.pulseMaxCooldown;
+      const centerSec = Math.floor((wrapAngle(sim.shieldAngle) / TWO_PI) * SECTORS) % SECTORS;
+      sim.chordArcs.push({ theta: sectorCenterAngle(centerSec), span: (3 / SECTORS) * TWO_PI, life: 0.45, maxLife: 0.45 });
+      sim.shake = Math.max(sim.shake, 5);
+      AudioBed.chord(440, sim.resonance);
+
+      let resolved = 0;
+      for (const offset of [-1, 0, 1]) {
+        const s = wrapSector(centerSec + offset);
+        // Resolve conflicting fork cells in [-1, 0, +1] chord bypass
+        if (sim.forkGrid) {
+          for (let t = 0; t < TIERS; t++) {
+            const m = sim.mainGrid[s][t];
+            const f = sim.forkGrid[s][t];
+            if (m && f && m.polarity !== f.polarity) {
+              sim.forkGrid[s][t] = { polarity: m.polarity, flash: 1 };
+              resolved++;
+            }
+          }
+        }
+        // Trim top mainline block to relieve pressure
+        for (let t = TIERS - 1; t >= 0; t--) {
+          if (sim.mainGrid[s][t]) {
+            sim.mainGrid[s][t] = null;
+            spawnParticles(sectorCenterAngle(s), view.innerR + (t + 0.5) * view.tierDepth, "#6ee7b7", 6, 75);
+            break;
+          }
+        }
+      }
+
+      if (resolved > 0) {
+        sim.conflictsResolved += resolved;
+        sim.score += resolved * 0.25 * sim.resonance;
+        sim.coherence = Math.min(1, sim.coherence + resolved * 0.02);
+        spawnText(sectorCenterAngle(centerSec), view.shieldR, `CHORD RESOLVED ×${resolved}`, "#6ee7b7");
+      }
+      recomputeConflicts();
+      evaluateRingClears(sim.mainGrid, true, 0);
+    }
+
+    function checkCoherenceCollapse() {
+      if (currentMode() !== "zen" && sim.coherence <= 0.001) {
+        finishMatch("COHERENCE COLLAPSED", "Conflicts and sector overflows exceeded Mainline stability.");
+      }
+    }
+
+    function finishMatch(title, sub) {
+      sim.gameOver = true;
+      sim.paused = true;
+      document.getElementById("overlayTag").textContent = "MATCH SUMMARY";
+      document.getElementById("overlayTitle").textContent = title;
+      document.getElementById("overlaySub").textContent = sub;
+      document.getElementById("sumScore").textContent = sim.score.toFixed(2);
+      document.getElementById("sumMerges").textContent = String(sim.merges);
+      document.getElementById("sumResolved").textContent = String(sim.conflictsResolved);
+      document.getElementById("sumRings").textContent = `${sim.ringsCleared} / ${sim.cascades}`;
+      document.getElementById("btnResume").classList.add("hidden");
+      document.getElementById("overlay").classList.remove("hidden");
+      document.getElementById("overlay").classList.add("flex");
+    }
+
+    function togglePause() {
+      if (sim.gameOver) return;
+      sim.paused = !sim.paused;
+      document.getElementById("btnPause").setAttribute("aria-pressed", String(sim.paused));
+      const ov = document.getElementById("overlay");
+      if (sim.paused) {
+        document.getElementById("overlayTag").textContent = "SIMULATION PAUSED";
+        document.getElementById("overlayTitle").textContent = "BRANCH SUSPENDED";
+        document.getElementById("overlaySub").textContent = "Press P or Resume to continue the two-player merge match.";
+        document.getElementById("sumScore").textContent = sim.score.toFixed(2);
+        document.getElementById("sumMerges").textContent = String(sim.merges);
+        document.getElementById("sumResolved").textContent = String(sim.conflictsResolved);
+        document.getElementById("sumRings").textContent = `${sim.ringsCleared} / ${sim.cascades}`;
+        document.getElementById("btnResume").classList.remove("hidden");
+        ov.classList.remove("hidden");
+        ov.classList.add("flex");
+      } else {
+        ov.classList.add("hidden");
+        ov.classList.remove("flex");
+      }
+    }
+
+    function resetMatch() {
+      sim.time = 0;
+      sim.remaining = MATCH_SECONDS;
+      sim.paused = false;
+      sim.gameOver = false;
+      sim.score = 0;
+      sim.resonance = 1;
+      sim.resonanceStreak = 0;
+      sim.resonanceTimer = 0;
+      sim.coherence = 1;
+      sim.merges = 0;
+      sim.conflictsResolved = 0;
+      sim.ringsCleared = 0;
+      sim.cascades = 0;
+      sim.mainGrid = createEmptyGrid();
+      sim.forkGrid = null;
+      sim.conflictCells = [];
+      sim.detachedPolarity = 0;
+      sim.dropTimer = 0;
+      sim.pulseCooldown = 0;
+      sim.chordArcs.length = 0;
+      sim.particles.length = 0;
+      sim.ringFlashes.length = 0;
+      sim.texts.length = 0;
+      sim.shake = 0;
+      document.getElementById("btnPause").setAttribute("aria-pressed", "false");
+      document.getElementById("overlay").classList.add("hidden");
+      document.getElementById("overlay").classList.remove("flex");
+      spawnPiece();
+      showToast("MAINLINE INITIALIZED");
+    }
+
+    // =========================================================================
+    // INPUT BINDINGS
+    // =========================================================================
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Space"].includes(e.code)) e.preventDefault();
+      AudioBed.resume();
+      sim.keys[e.code] = true;
+
+      if (e.code === "KeyP" || e.code === "Escape") togglePause();
+      if (e.code === "KeyR") resetMatch();
+      if (e.code === "KeyF") forkBranch();
+      if (e.code === "Enter") mergeFork();
+      if (e.code === "Backspace") discardFork();
+      if (e.code === "KeyQ") nudgeBranch(-1);
+      if (e.code === "KeyE") nudgeBranch(1);
+      if (e.code === "KeyC") swapDetachedPolarity();
+      if (e.code === "Space") fireChordPulse();
+    });
+
+    window.addEventListener("keyup", (e) => { sim.keys[e.code] = false; });
+
+    document.getElementById("btnFork").addEventListener("click", forkBranch);
+    document.getElementById("btnMerge").addEventListener("click", mergeFork);
+    document.getElementById("btnDiscard").addEventListener("click", discardFork);
+    document.getElementById("btnMode").addEventListener("click", () => {
+      AudioBed.resume();
+      sim.modeIndex = (sim.modeIndex + 1) % MODES.length;
+      const m = currentMode();
+      document.getElementById("modePill").textContent = m.toUpperCase();
+      document.getElementById("btnMode").textContent = `Mode: ${m[0].toUpperCase() + m.slice(1)}`;
+      showToast(`${m.toUpperCase()} PRESET`);
+    });
+    document.getElementById("btnAudio").addEventListener("click", () => {
+      const on = AudioBed.setEnabled(!AudioBed.isEnabled());
+      document.getElementById("btnAudio").setAttribute("aria-pressed", String(!on));
+    });
+    document.getElementById("btnPause").addEventListener("click", togglePause);
+    document.getElementById("btnResume").addEventListener("click", togglePause);
+    document.getElementById("btnReset").addEventListener("click", resetMatch);
+    document.getElementById("btnRematch").addEventListener("click", resetMatch);
+
+    // =========================================================================
+    // SIMULATION STEP & HUD
+    // =========================================================================
+    function step(rawDt) {
+      const pad = Pad.poll();
+      if (pad.pauseEdge) togglePause();
+      if (pad.resetEdge) resetMatch();
+      if (pad.forkEdge) forkBranch();
+      if (pad.mergeEdge) mergeFork();
+      if (pad.discardEdge) discardFork();
+      if (pad.holdEdge) swapDetachedPolarity();
+      if (pad.pulseEdge) fireChordPulse();
+
+      if (sim.toastTimer > 0) {
+        sim.toastTimer -= rawDt;
+        if (sim.toastTimer <= 0) document.getElementById("toast").classList.remove("opacity-100");
+      }
+
+      AudioBed.modulate(Boolean(sim.forkGrid), sim.conflictCells.length, sim.paused);
+      if (sim.paused || sim.gameOver) return;
+
+      sim.time += rawDt;
+      sim.remaining = Math.max(0, sim.remaining - rawDt);
+      if (sim.remaining <= 0) {
+        finishMatch("WINDOW COMPLETE", `Final Merge Score: ${sim.score.toFixed(2)} · Clean Merges: ${sim.merges}`);
+        return;
+      }
+
+      // Resonance decay
+      if (sim.resonanceTimer > 0) {
+        sim.resonanceTimer -= rawDt;
+        if (sim.resonanceTimer <= 0) { sim.resonanceStreak = 0; sim.resonance = 1; }
+      }
+
+      // P1 Architect movement
+      sim.moveCd = Math.max(0, sim.moveCd - rawDt);
+      if (sim.active && sim.moveCd <= 0) {
+        if (sim.keys["ArrowLeft"]) { sim.active.sector = wrapSector(sim.active.sector - 1); sim.moveCd = 0.14; }
+        else if (sim.keys["ArrowRight"]) { sim.active.sector = wrapSector(sim.active.sector + 1); sim.moveCd = 0.14; }
+      }
+
+      // P2 Aegis shield orbit
+      let shieldDir = 0;
+      if (sim.keys["KeyA"]) shieldDir -= 1;
+      if (sim.keys["KeyD"]) shieldDir += 1;
+      if (pad.connected && Math.abs(pad.lx) > 0.1) shieldDir += pad.lx * 1.4;
+      sim.shieldVel = sim.shieldVel * Math.exp(-8 * rawDt) + shieldDir * 12 * rawDt;
+      sim.shieldAngle = wrapAngle(sim.shieldAngle + sim.shieldVel * rawDt);
+      sim.pulseCooldown = Math.max(0, sim.pulseCooldown - rawDt);
+
+      // Auto-drop active polar piece
+      const mode = currentMode();
+      const dropInterval = sim.keys["ArrowDown"] ? 0.25 : (mode === "zen" ? 2.4 : mode === "overload" ? 1.15 : 1.75);
+      sim.dropTimer += rawDt;
+      if (sim.dropTimer >= dropInterval) {
+        sim.dropTimer = 0;
+        lockActivePiece();
+      }
+
+      // Drift pressure erosion when fork stays unmerged too long with conflicts
+      if (sim.forkGrid && sim.conflictCells.length > 0 && mode !== "zen") {
+        const erosion = sim.conflictCells.length * (mode === "overload" ? 0.012 : 0.006) * rawDt;
+        sim.coherence = Math.max(0, sim.coherence - erosion);
+        checkCoherenceCollapse();
+      }
+
+      // Decay flashes & FX
+      for (let s = 0; s < SECTORS; s++) {
+        for (let t = 0; t < TIERS; t++) {
+          if (sim.mainGrid[s][t]) sim.mainGrid[s][t].flash = Math.max(0, sim.mainGrid[s][t].flash - rawDt * 2.6);
+          if (sim.forkGrid && sim.forkGrid[s][t]) sim.forkGrid[s][t].flash = Math.max(0, sim.forkGrid[s][t].flash - rawDt * 2.6);
+        }
+      }
+      sim.shake = Math.max(0, sim.shake - rawDt * 24);
+      for (let i = sim.particles.length - 1; i >= 0; i--) {
+        const p = sim.particles[i];
+        p.x += p.vx * rawDt; p.y += p.vy * rawDt; p.vx *= 0.94; p.vy *= 0.94;
+        if ((p.life -= rawDt) <= 0) sim.particles.splice(i, 1);
+      }
+      for (let i = sim.ringFlashes.length - 1; i >= 0; i--) if ((sim.ringFlashes[i].life -= rawDt) <= 0) sim.ringFlashes.splice(i, 1);
+      for (let i = sim.chordArcs.length - 1; i >= 0; i--) if ((sim.chordArcs[i].life -= rawDt) <= 0) sim.chordArcs.splice(i, 1);
+      for (let i = sim.texts.length - 1; i >= 0; i--) {
+        const ft = sim.texts[i];
+        ft.y += ft.vy * rawDt;
+        if ((ft.life -= rawDt) <= 0) sim.texts.splice(i, 1);
+      }
+
+      // HUD sync
+      document.getElementById("scoreVal").textContent = sim.score.toFixed(2);
+      document.getElementById("resVal").textContent = `RES ×${sim.resonance}`;
+      const mins = Math.floor(sim.remaining / 60);
+      const secs = Math.floor(sim.remaining % 60);
+      document.getElementById("clockVal").textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      const cohPct = mode === "zen" ? 100 : Math.round(sim.coherence * 100);
+      document.getElementById("cohVal").textContent = mode === "zen" ? "∞" : `${cohPct}%`;
+      document.getElementById("cohBar").style.width = `${cohPct}%`;
+      document.getElementById("divVal").textContent = `DIV ${sim.forkDriftOffset}`;
+      document.getElementById("confVal").textContent = `CONF ${sim.conflictCells.length}`;
+      document.getElementById("forkPill").textContent = sim.forkGrid ? "FORK: COW ACTIVE" : "DETACHED: NO";
+      document.getElementById("forkPill").className = sim.forkGrid
+        ? "text-[9px] font-semibold tracking-[0.14em] uppercase px-2 py-0.5 rounded-full border border-violet-400/60 text-violet-200 bg-violet-500/20"
+        : "text-[9px] font-semibold tracking-[0.14em] uppercase px-2 py-0.5 rounded-full border border-slate-500/40 text-slate-300 bg-slate-800/60";
+      document.getElementById("padPill").textContent = pad.connected ? "PAD: ON" : "PAD: OFF";
+      document.getElementById("p1HoldBadge").textContent = `HEAD: ${POL_META[sim.detachedPolarity].name}`;
+      document.getElementById("pulseBadge").textContent = sim.pulseCooldown <= 0.02 ? "CHORD: READY" : `CHORD: ${sim.pulseCooldown.toFixed(1)}s`;
+    }
+
+    // =========================================================================
+    // CANVAS RENDERER
+    // =========================================================================
+    function drawSectorTier(cx, cy, s, t, rBase, a0, a1, cell, alphaMult = 1, dashed = false) {
+      const r0 = rBase + t * view.tierDepth + 1.5;
+      const r1 = rBase + (t + 1) * view.tierDepth - 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r1, a0, a1);
+      ctx.arc(cx, cy, r0, a1, a0, true);
+      ctx.closePath();
+
+      if (cell) {
+        const pal = POL_META[cell.polarity];
+        ctx.save();
+        ctx.globalAlpha = alphaMult;
+        ctx.fillStyle = pal.fill;
+        ctx.fill();
+        if (dashed) ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = cell.flash > 0.1 ? "#ffffff" : pal.stroke;
+        ctx.lineWidth = cell.flash > 0.1 ? 2.2 : 1.1;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.globalAlpha = alphaMult;
+        if (dashed) ctx.setLineDash([3, 5]);
+        ctx.strokeStyle = dashed ? "rgba(196, 181, 253, 0.25)" : "rgba(186, 224, 255, 0.09)";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function render() {
+      const sx = (Math.random() - 0.5) * sim.shake;
+      const sy = (Math.random() - 0.5) * sim.shake;
+      const cx = view.cx + sx;
+      const cy = view.cy + sy;
+      ctx.clearRect(0, 0, view.w, view.h);
+
+      const secStep = TWO_PI / SECTORS;
+
+      // 1. Forked Branch Tether Line (connects Mainline to COW Fork snapshot)
+      if (sim.forkGrid) {
+        const tAng = sectorCenterAngle(sim.forkOriginSector);
+        ctx.save();
+        ctx.strokeStyle = "rgba(196, 181, 253, 0.55)";
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(tAng) * view.mainOuterR, cy + Math.sin(tAng) * view.mainOuterR);
+        ctx.lineTo(cx + Math.cos(tAng) * (view.mainOuterR + view.forkOffsetR + TIERS * view.tierDepth * 0.45), cy + Math.sin(tAng) * (view.mainOuterR + view.forkOffsetR + TIERS * view.tierDepth * 0.45));
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. Mainline Ring (16 sectors x 4 tiers)
+      for (let s = 0; s < SECTORS; s++) {
+        const a0 = s * secStep + 0.015;
+        const a1 = (s + 1) * secStep - 0.015;
+        for (let t = 0; t < TIERS; t++) {
+          drawSectorTier(cx, cy, s, t, view.innerR, a0, a1, sim.mainGrid[s][t], 1, false);
+        }
+      }
+
+      // 3. Speculative Forked Branch Ring (offset radial copy-on-write ghost ring)
+      if (sim.forkGrid) {
+        const forkBaseR = view.mainOuterR + view.forkOffsetR * 0.65;
+        for (let s = 0; s < SECTORS; s++) {
+          const a0 = s * secStep + 0.018;
+          const a1 = (s + 1) * secStep - 0.018;
+          for (let t = 0; t < TIERS; t++) {
+            const cell = sim.forkGrid[s][t];
+            if (cell) {
+              drawSectorTier(cx, cy, s, t * 0.52, forkBaseR, a0, a1, cell, 0.72, true);
+            }
+          }
+        }
+      }
+
+      // 4. Conflict Markers where Mainline and Fork polarities collide
+      for (const c of sim.conflictCells) {
+        const ang = sectorCenterAngle(c.s);
+        const r = view.innerR + (c.t + 0.5) * view.tierDepth;
+        const pulse = 4 + Math.sin(sim.time * 10) * 1.5;
+        ctx.save();
+        ctx.strokeStyle = "#fb7185";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, pulse, 0, TWO_PI);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 5. Active Polar Tetromino Preview around aiming sector
+      if (sim.active) {
+        const pal = POL_META[sim.active.polarity];
+        const previewR = view.shieldR - 18;
+        for (const [ds, dt] of sim.active.offsets) {
+          const s = wrapSector(sim.active.sector + ds);
+          const a0 = s * secStep + 0.02;
+          const a1 = (s + 1) * secStep - 0.02;
+          const r0 = previewR + dt * 11;
+          const r1 = r0 + 9;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r1, a0, a1);
+          ctx.arc(cx, cy, r0, a1, a0, true);
+          ctx.closePath();
+          ctx.fillStyle = pal.fill;
+          ctx.fill();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+      }
+
+      // 6. P2 Aegis Shield Ribbon & Chord Bypass Arcs
+      ctx.save();
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.9)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, view.shieldR, sim.shieldAngle - 0.42, sim.shieldAngle + 0.42);
+      ctx.stroke();
+      ctx.restore();
+
+      for (const arc of sim.chordArcs) {
+        const alpha = Math.max(0, arc.life / arc.maxLife);
+        ctx.save();
+        ctx.strokeStyle = `rgba(110, 231, 183, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 7 * alpha;
+        ctx.beginPath();
+        ctx.arc(cx, cy, view.mainOuterR + 12, arc.theta - arc.span * 0.5, arc.theta + arc.span * 0.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 7. Ring Flashes, Particles & Floating Callouts
+      for (const rf of sim.ringFlashes) {
+        const alpha = Math.max(0, rf.life / rf.maxLife);
+        ctx.strokeStyle = rf.isMainline ? `rgba(252, 211, 77, ${alpha})` : `rgba(196, 181, 253, ${alpha})`;
+        ctx.lineWidth = rf.depth * 0.5 * alpha;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rf.r, 0, TWO_PI);
+        ctx.stroke();
+      }
+
+      for (const p of sim.particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x + sx, p.y + sy, p.r, 0, TWO_PI);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      ctx.font = "600 10px Inter, sans-serif";
+      ctx.textAlign = "center";
+      for (const ft of sim.texts) {
+        ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x + sx, ft.y + sy);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // =========================================================================
+    // MAIN LOOP
+    // =========================================================================
+    window.addEventListener("resize", resizeViewport);
+    resizeViewport();
+    spawnPiece();
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      step(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

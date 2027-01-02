@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NullGrid Pi — Radial Load Balancer & GPIO Console</title>
+  <style>
+    :root {
+      --bg: #050911;
+      --panel: #0d1626;
+      --ink: #e2eef8;
+      --muted: #8aa3ba;
+      --accent: #38bdf8;
+      --gold: #fbbf24;
+      --crit: #fb7185;
+      --ok: #34d399;
+      --stroke: rgba(148, 197, 233, 0.2);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 50% 45%, #0f1f36 0%, var(--bg) 72%);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      min-height: 100vh;
+    }
+    .stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    canvas {
+      width: min(80vh, 80vw);
+      height: min(80vh, 80vw);
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: rgba(4, 8, 15, 0.72);
+    }
+    .hud-tl {
+      position: fixed;
+      top: 16px;
+      left: 18px;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+    .hud-tl h1 {
+      margin: 0 0 4px;
+      font-size: 13px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .metrics {
+      display: flex;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .metrics strong { color: var(--ink); }
+    .sidebar {
+      background: rgba(10, 18, 32, 0.94);
+      border-left: 1px solid var(--stroke);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--stroke);
+      border-radius: 10px;
+      padding: 11px;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+    }
+    .row {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin-bottom: 7px;
+      align-items: center;
+    }
+    button {
+      background: #14243b;
+      color: var(--ink);
+      border: 1px solid var(--stroke);
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #0369a1; border-color: #38bdf8; }
+    button.warn { background: #7f1d1d; border-color: #fb7185; }
+    label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin: 5px 0;
+    }
+    input[type="range"] { width: 125px; }
+    .state-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      background: rgba(52, 211, 153, 0.16);
+      color: var(--ok);
+      border: 1px solid rgba(52, 211, 153, 0.4);
+    }
+    .state-badge.shave { background: rgba(56, 189, 248, 0.16); color: var(--accent); border-color: rgba(56, 189, 248, 0.4); }
+    .state-badge.shed { background: rgba(251, 191, 36, 0.16); color: var(--gold); border-color: rgba(251, 191, 36, 0.4); }
+    .state-badge.hold { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.4); }
+    .state-badge.island { background: rgba(251, 113, 133, 0.18); color: var(--crit); border-color: rgba(251, 113, 133, 0.5); }
+    .relay-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    .relay-pill {
+      padding: 6px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--stroke);
+      background: #08101c;
+      display: flex;
+      justify-content: space-between;
+    }
+    .relay-pill.on { border-color: var(--ok); color: var(--ok); }
+    .relay-pill.fault.on { border-color: var(--crit); color: var(--crit); }
+    .log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      max-height: 160px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log div { color: var(--muted); border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 3px; }
+    .log .crit { color: var(--crit); }
+    .log .ok { color: var(--ok); }
+    .pill-src {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-tl">
+    <h1>NullGrid Pi // Radial Load Balancer</h1>
+    <div class="metrics">
+      <span>LINK <strong id="linkTxt">LOCAL_SIM</strong></span>
+      <span>STATE <strong id="stateTxt">NORMAL</strong></span>
+      <span>PRESSURE <strong id="prsTxt">0.00</strong></span>
+      <span>COHERENCE <strong id="cohTxt">100%</strong></span>
+      <span>WATCHDOG <strong id="wdTxt">0.0s</strong></span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <canvas id="gridCanvas" width="760" height="760"></canvas>
+  </div>
+
+  <aside class="sidebar">
+    <div class="card">
+      <h2>Hardware Bridge & State</h2>
+      <div class="row">
+        <span id="stateBadge" class="state-badge">NORMAL</span>
+        <span id="srcBadge" class="pill-src">ADC: DRY_RUN</span>
+        <span id="pulseTxt" style="font-size:11px;color:var(--muted);">PULSE: READY</span>
+      </div>
+      <div class="row">
+        <button id="btnPulse" class="primary">Shed Pulse</button>
+        <button id="btnHold">Hold / Maint</button>
+        <button id="btnIsland" class="warn">Island / Trip</button>
+      </div>
+      <div class="row">
+        <button id="btnAudio">Audio: OFF</button>
+        <button id="btnDropout">Sim Sensor Drop</button>
+        <button id="btnReset">Reset</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>BCM GPIO Relays (Active-Low)</h2>
+      <div id="relayGrid" class="relay-grid"></div>
+    </div>
+
+    <div class="card">
+      <h2>Actuator & Synthetic Load Inputs</h2>
+      <label>Actuator Sector <input id="rngSector" type="range" min="0" max="15" value="0" /></label>
+      <label>Shave Band (gain) <input id="rngGain" type="range" min="0" max="100" value="65" /></label>
+      <label>EV / HVAC Surge <input id="rngSurge" type="range" min="0" max="100" value="35" /></label>
+      <label>Solar / Battery Offset <input id="rngSolar" type="range" min="0" max="100" value="25" /></label>
+    </div>
+
+    <div class="card">
+      <h2>Circuit Sectors (16 Feeders)</h2>
+      <div id="sectorSummary" style="font-size:11px;color:var(--muted);line-height:1.5;"></div>
+    </div>
+
+    <div class="card">
+      <h2>Audit Log</h2>
+      <div id="auditLog" class="log"></div>
+    </div>
+  </aside>
+
+  <script>
+  (() => {
+    "use strict";
+    const SECTORS = 16;
+    const TWO_PI = Math.PI * 2;
+    const SECTOR_NAMES = [
+      "EV-1", "HVAC-N", "HEAT-P", "POOL",
+      "KITCH", "LAUNDRY", "SOLAR-E", "BATT-1",
+      "LIGHT-A", "SERVER", "WELL", "GARAGE",
+      "HVAC-S", "FRIDGE", "SOLAR-W", "CRIT-BUS"
+    ];
+    const CRITICAL_MASK = new Set([9, 13, 15]);
+    const GPIO_PINS = { shave: 17, shed: 27, island: 22, fault_led: 23 };
+
+    const canvas = document.getElementById("gridCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const AudioBed = (() => {
+      let ac = null, lp = null, bp = null, gain = null, enabled = false;
+      function init() {
+        if (ac) return;
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        ac = new Ctx();
+        const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < d.length; i++) {
+          const w = Math.random() * 2 - 1;
+          b0 = 0.997 * b0 + w * 0.06;
+          b1 = 0.985 * b1 + w * 0.11;
+          b2 = 0.95 * b2 + w * 0.18;
+          d[i] = (b0 + b1 + b2 + w * 0.2) * 0.04;
+        }
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 220;
+        bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 480; bp.Q.value = 3;
+        gain = ac.createGain(); gain.gain.value = 0;
+        src.connect(lp); lp.connect(gain);
+        src.connect(bp); bp.connect(gain);
+        gain.connect(ac.destination);
+        src.start();
+      }
+      function toggle() {
+        init();
+        enabled = !enabled;
+        if (ac && ac.state === "suspended" && enabled) ac.resume();
+        if (gain && ac) gain.gain.setTargetAtTime(enabled ? 0.25 : 0, ac.currentTime, 0.08);
+        return enabled;
+      }
+      function update(pressure, pulseActive, state) {
+        if (!ac || !enabled) return;
+        const t = ac.currentTime;
+        const mul = state === "HOLD" ? 0.25 : state === "ISLAND" ? 0.5 : 1.0;
+        lp.frequency.setTargetAtTime(180 + pressure * 600, t, 0.1);
+        bp.frequency.setTargetAtTime(360 + pressure * 1100 + (pulseActive ? 500 : 0), t, 0.08);
+        gain.gain.setTargetAtTime(0.14 * mul + pressure * 0.14 * mul, t, 0.1);
+      }
+      return { toggle, update };
+    })();
+
+    const sim = {
+      connected: false,
+      relayMode: "DRY_RUN",
+      adcMode: "DRY_RUN",
+      state: "NORMAL",
+      loads: Array.from({ length: SECTORS }, (_, i) => 0.18 + (i % 4) * 0.08),
+      relays: { shave: false, shed: false, island: false, fault_led: false },
+      actuatorSector: 0,
+      shaveGain: 0.65,
+      surge: 0.35,
+      solarOffset: 0.25,
+      pressure: 0,
+      coherence: 1.0,
+      pulseCooldown: 0,
+      pulseEnergy: 0,
+      watchdogAge: 0,
+      localDropoutTicks: 0,
+      logs: ["GUI ready (auto-detects /api/state when served by nullgrid_pi_server.py)"]
+    };
+
+    function pushLog(entry) {
+      if (!entry) return;
+      if (sim.logs[0] === entry) return;
+      sim.logs.unshift(entry);
+      if (sim.logs.length > 40) sim.logs.pop();
+    }
+
+    async function sendCmd(payload) {
+      if (sim.connected) {
+        try {
+          const res = await fetch("/api/command", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (res.ok) {
+            const data = await res.json();
+            applyServerState(data);
+            return;
+          }
+        } catch (_) {
+          sim.connected = false;
+        }
+      }
+      applyLocalCommand(payload);
+    }
+
+    function applyServerState(s) {
+      sim.connected = true;
+      sim.state = s.state || sim.state;
+      sim.relayMode = s.relay_mode || "PI_GPIO";
+      sim.adcMode = s.adc_mode || "SPI0_MCP3008";
+      if (Array.isArray(s.loads) && s.loads.length === SECTORS) sim.loads = s.loads;
+      if (s.relays) sim.relays = s.relays;
+      sim.pressure = Number(s.pressure || 0);
+      sim.coherence = Number(s.coherence ?? 1);
+      sim.pulseCooldown = Number(s.pulse_cooldown || 0);
+      sim.watchdogAge = Number(s.time_since_valid_ingest || 0);
+      if (Array.isArray(s.audit_log) && s.audit_log.length) {
+        const latest = s.audit_log[s.audit_log.length - 1];
+        pushLog(`PI: ${latest}`);
+      }
+    }
+
+    function applyLocalCommand(cmd) {
+      if (cmd.action === "pulse") {
+        if (sim.pulseCooldown <= 0 && sim.state !== "HOLD" && sim.state !== "ISLAND") {
+          sim.pulseCooldown = 6.0;
+          sim.pulseEnergy = 1.0;
+          sim.state = "SHED";
+          for (let d = -2; d <= 2; d++) {
+            const idx = (sim.actuatorSector + d + SECTORS) % SECTORS;
+            if (CRITICAL_MASK.has(idx)) continue;
+            sim.loads[idx] = Math.max(0, sim.loads[idx] - 0.34 * (1 - Math.abs(d) * 0.22));
+          }
+          pushLog(`LOCAL PULSE@${sim.actuatorSector}`);
+        } else {
+          pushLog("LOCAL PULSE REJECTED");
+        }
+      } else if (cmd.action === "toggle_hold") {
+        sim.state = sim.state === "HOLD" ? "NORMAL" : "HOLD";
+        pushLog(`LOCAL STATE -> ${sim.state}`);
+      } else if (cmd.action === "toggle_island") {
+        if (sim.state === "ISLAND") { sim.coherence = 0.75; sim.state = "NORMAL"; }
+        else { sim.state = "ISLAND"; }
+        pushLog(`LOCAL STATE -> ${sim.state}`);
+      } else if (cmd.action === "dropout") {
+        sim.localDropoutTicks = 120;
+        pushLog("LOCAL SENSOR DROPOUT (2s)");
+      } else if (cmd.action === "reset") {
+        sim.loads = Array(SECTORS).fill(0.18);
+        sim.coherence = 1.0;
+        sim.pulseCooldown = 0;
+        sim.state = "NORMAL";
+        pushLog("LOCAL RESET");
+      } else if (cmd.action === "actuator") {
+        if (typeof cmd.sector === "number") sim.actuatorSector = cmd.sector;
+        if (typeof cmd.shave_gain === "number") sim.shaveGain = cmd.shave_gain;
+      }
+    }
+
+    function stepLocal(dt) {
+      sim.pulseCooldown = Math.max(0, sim.pulseCooldown - dt);
+      sim.pulseEnergy = Math.max(0, sim.pulseEnergy - dt * 1.4);
+
+      if (sim.localDropoutTicks > 0) {
+        sim.localDropoutTicks--;
+        sim.watchdogAge += dt;
+        sim.loads = sim.loads.map(v => Math.max(0, v * 0.996));
+      } else {
+        sim.watchdogAge = 0;
+        const rate = (sim.surge * 0.24 - sim.solarOffset * 0.14 - 0.05) * dt;
+        sim.loads = sim.loads.map((v, i) => {
+          const mul = CRITICAL_MASK.has(i) ? 0.35 : 1.0;
+          return Math.max(0, Math.min(1, v + rate * mul));
+        });
+      }
+
+      if (sim.state !== "HOLD" && sim.state !== "ISLAND") {
+        for (let d = -1; d <= 1; d++) {
+          const idx = (sim.actuatorSector + d + SECTORS) % SECTORS;
+          if (CRITICAL_MASK.has(idx) && sim.loads[idx] < 0.85) continue;
+          const w = d === 0 ? 1.0 : 0.5;
+          sim.loads[idx] = Math.max(0, sim.loads[idx] - sim.shaveGain * 0.22 * w * dt);
+        }
+      }
+
+      const crit = sim.loads.filter(v => v > 0.75).length;
+      sim.pressure = Math.min(1, (sim.loads.reduce((a, b) => a + b, 0) / SECTORS) * 1.35 + crit * 0.04);
+
+      if (sim.state !== "ISLAND") {
+        const erosion = Math.max(0, sim.pressure - 0.55) * 0.07 * dt;
+        const rec = sim.pressure < 0.35 ? 0.03 * dt : 0;
+        sim.coherence = Math.max(0, Math.min(1, sim.coherence - erosion + rec));
+        if (sim.coherence <= 0.12) sim.state = "ISLAND";
+        else if (sim.state === "SHED" && sim.pulseCooldown < 4.8) sim.state = sim.pressure > 0.38 ? "SHAVE" : "NORMAL";
+        else if (sim.state === "NORMAL" && sim.pressure > 0.38) sim.state = "SHAVE";
+        else if (sim.state === "SHAVE" && sim.pressure < 0.28) sim.state = "NORMAL";
+      }
+
+      const wdTripped = sim.watchdogAge >= 2.5;
+      sim.relays = {
+        shave: !wdTripped && (sim.state === "SHAVE" || sim.state === "SHED"),
+        shed: !wdTripped && sim.state === "SHED",
+        island: sim.state === "ISLAND",
+        fault_led: wdTripped || sim.state === "ISLAND"
+      };
+    }
+
+    function render() {
+      const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(148, 197, 233, 0.14)";
+      for (const r of [90, 175, 260, 325]) {
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, TWO_PI); ctx.stroke();
+      }
+
+      const stepAng = TWO_PI / SECTORS;
+      for (let i = 0; i < SECTORS; i++) {
+        const a0 = i * stepAng, a1 = a0 + stepAng * 0.88;
+        const load = sim.loads[i];
+        const isCrit = CRITICAL_MASK.has(i);
+        const rOuter = 115 + load * 195;
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, rOuter, a0, a1);
+        ctx.arc(cx, cy, 92, a1, a0, true);
+        ctx.closePath();
+        ctx.fillStyle = load > 0.75 ? "rgba(251,113,133,0.68)" : load > 0.45 ? "rgba(251,191,36,0.56)" : "rgba(56,189,248,0.36)";
+        ctx.fill();
+        ctx.strokeStyle = isCrit ? "rgba(52,211,153,0.85)" : "rgba(226,238,248,0.2)";
+        ctx.lineWidth = isCrit ? 2 : 1;
+        ctx.stroke();
+
+        const mid = (a0 + a1) / 2;
+        ctx.fillStyle = isCrit ? "#34d399" : "#94a3b8";
+        ctx.font = "11px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(SECTOR_NAMES[i], cx + Math.cos(mid) * 342, cy + Math.sin(mid) * 342);
+      }
+
+      const ang = (sim.actuatorSector + 0.5) * stepAng;
+      if (sim.pulseEnergy > 0.02) {
+        ctx.strokeStyle = `rgba(251,191,36,${sim.pulseEnergy * 0.75})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 110 + (1 - sim.pulseEnergy) * 210, ang - 0.65, ang + 0.65);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = "#f0f9ff";
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(ang) * 165, cy + Math.sin(ang) * 165, 10, 0, TWO_PI);
+      ctx.fill();
+
+      ctx.fillStyle = sim.state === "ISLAND" ? "rgba(251,113,133,0.35)" : "rgba(14,116,144,0.35)";
+      ctx.beginPath(); ctx.arc(cx, cy, 86, 0, TWO_PI); ctx.fill();
+      ctx.fillStyle = "#e2eef8";
+      ctx.font = "bold 15px sans-serif";
+      ctx.fillText(sim.state, cx, cy - 8);
+      ctx.font = "12px monospace";
+      ctx.fillText(`BUS ${(sim.coherence * 100).toFixed(0)}%`, cx, cy + 14);
+
+      document.getElementById("linkTxt").textContent = sim.connected ? "PI_HTTP" : "LOCAL_SIM";
+      document.getElementById("stateTxt").textContent = sim.state;
+      document.getElementById("prsTxt").textContent = sim.pressure.toFixed(2);
+      document.getElementById("cohTxt").textContent = `${Math.round(sim.coherence * 100)}%`;
+      document.getElementById("wdTxt").textContent = `${sim.watchdogAge.toFixed(1)}s`;
+      document.getElementById("srcBadge").textContent = `ADC: ${sim.adcMode} / ${sim.relayMode}`;
+      document.getElementById("pulseTxt").textContent = sim.pulseCooldown > 0 ? `PULSE: ${sim.pulseCooldown.toFixed(1)}s` : "PULSE: READY";
+
+      const badge = document.getElementById("stateBadge");
+      badge.textContent = sim.state;
+      badge.className = "state-badge " + sim.state.toLowerCase();
+
+      document.getElementById("relayGrid").innerHTML = Object.entries(GPIO_PINS).map(([k, pin]) => {
+        const on = Boolean(sim.relays[k]);
+        const cls = `relay-pill ${on ? "on" : ""} ${k === "fault_led" ? "fault" : ""}`;
+        return `<div class="${cls}"><span>${k.toUpperCase()} (G${pin})</span><strong>${on ? "ON" : "OFF"}</strong></div>`;
+      }).join("");
+
+      document.getElementById("sectorSummary").innerHTML = sim.loads.map((v, i) =>
+        `${SECTOR_NAMES[i]}${CRITICAL_MASK.has(i) ? "[CRIT]" : ""}: <b>${Math.round(v * 100)}%</b>`
+      ).join(" · ");
+
+      document.getElementById("auditLog").innerHTML = sim.logs.map(l => {
+        const cls = /DROP|WATCHDOG|ISLAND|REJECTED/.test(l) ? "crit" : "ok";
+        return `<div class="${cls}">${l}</div>`;
+      }).join("");
+    }
+
+    document.getElementById("btnPulse").addEventListener("click", () => sendCmd({ action: "pulse", sector: sim.actuatorSector }));
+    document.getElementById("btnHold").addEventListener("click", () => sendCmd({ action: "toggle_hold" }));
+    document.getElementById("btnIsland").addEventListener("click", () => sendCmd({ action: "toggle_island" }));
+    document.getElementById("btnDropout").addEventListener("click", () => sendCmd({ action: "dropout" }));
+    document.getElementById("btnReset").addEventListener("click", () => sendCmd({ action: "reset" }));
+    document.getElementById("btnAudio").addEventListener("click", e => {
+      const on = AudioBed.toggle();
+      e.target.textContent = `Audio: ${on ? "ON" : "OFF"}`;
+    });
+    document.getElementById("rngSector").addEventListener("input", e => {
+      sim.actuatorSector = Number(e.target.value);
+      sendCmd({ action: "actuator", sector: sim.actuatorSector, shave_gain: sim.shaveGain });
+    });
+    document.getElementById("rngGain").addEventListener("input", e => {
+      sim.shaveGain = Number(e.target.value) / 100;
+      sendCmd({ action: "actuator", sector: sim.actuatorSector, shave_gain: sim.shaveGain });
+    });
+    document.getElementById("rngSurge").addEventListener("input", e => { sim.surge = Number(e.target.value) / 100; });
+    document.getElementById("rngSolar").addEventListener("input", e => { sim.solarOffset = Number(e.target.value) / 100; });
+
+    async function pollPi() {
+      if (window.location.protocol === "file:") return;
+      try {
+        const res = await fetch("/api/state", { cache: "no-store" });
+        if (res.ok) applyServerState(await res.json());
+        else sim.connected = false;
+      } catch (_) {
+        sim.connected = false;
+      }
+    }
+
+    setInterval(pollPi, 500);
+    pollPi();
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (!sim.connected) stepLocal(dt);
+      else sim.pulseEnergy = Math.max(0, sim.pulseEnergy - dt * 1.4);
+      AudioBed.update(sim.pressure, sim.pulseEnergy > 0.1, sim.state);
+      render();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>
